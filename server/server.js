@@ -124,7 +124,14 @@ async function loadListings() {
            ), '[]'::json) AS amenities,
            COALESCE((
              SELECT json_agg(json_build_object(
+               'id', r.id,
                'authorId', r.author_id,
+               'author', json_build_object(
+                 'id', u.id,
+                 'firstName', u.first_name,
+                 'lastName', u.last_name,
+                 'profileImage', u.profile_image
+               ),
                'rating', r.rating,
                'hostRating', r.host_rating,
                'amenityRatings', COALESCE((
@@ -134,7 +141,8 @@ async function loadListings() {
                'title', r.title,
                'content', r.content
              ) ORDER BY r.created_at)
-             FROM reviews r WHERE r.listing_id = l.id
+             FROM reviews r JOIN users u ON u.id = r.author_id
+             WHERE r.listing_id = l.id
            ), '[]'::json) AS reviews
     FROM listings l
     ORDER BY l.id

@@ -237,6 +237,38 @@ box shadows: slategray
   box-shadow: 0 3px 12px mediumseacream;
 }
 
+.review-author {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  color: darkslategray;
+  text-decoration: none;
+}
+
+.review-author:hover .review-author-name {
+  color: teal;
+  text-decoration: underline;
+}
+
+.review-author-avatar {
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: center top;
+}
+
+.review-author-avatar.avatar-initials {
+  font-size: 15px;
+}
+
+.review-author-name {
+  font-weight: 700;
+  font-size: 15px;
+}
+
 .review-top {
   display: flex;
   justify-content: space-between;

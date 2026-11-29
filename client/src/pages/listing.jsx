@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { Link } from "react-router-dom";
+import Avatar from "../components/Avatar.jsx";
 
 function Listing() {
   const { id } = useParams();
@@ -231,9 +232,18 @@ function Listing() {
         ) : (
           <div className="review-grid">
             {reviews.map((review, index) => (
-              <article key={index} className="review">
+              <article key={review.id ?? index} className="review">
+                {review.author && (
+                  <Link to={`/profile/${review.author.id}`} className="review-author">
+                    <Avatar className="review-author-avatar" user={review.author} />
+                    <span className="review-author-name">
+                      {review.author.firstName} {review.author.lastName}
+                    </span>
+                  </Link>
+                )}
+
                 <div className="review-top">
-                  <h3>{review.title}</h3>
+                  <h3><b>{review.title}</b></h3>
                   <span className="review-stars">
                     {"★".repeat(review.rating)}
                     {"☆".repeat(Math.max(0, 5 - review.rating))}

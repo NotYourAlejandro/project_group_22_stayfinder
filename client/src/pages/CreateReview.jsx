@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 
 function CreateReview() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const { user, loading: authLoading } = useAuth();
 
   const [listing, setListing] = useState(null);
@@ -143,11 +144,7 @@ function CreateReview() {
   }
 
   if (!user) {
-    return (
-      <main className="listing-message">
-        <p>Please <Link to="/signin">sign in</Link> before writing a review.</p>
-      </main>
-    );
+    return <Navigate to="/signin" replace state={{ from: location.pathname }} />;
   }
 
   if (error && !listing) {
