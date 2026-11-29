@@ -96,6 +96,7 @@ function Listing() {
                 src={listing.owner.profileImage}
                 alt=""
                 className="host-image"
+                referrerPolicy="no-referrer"
               />
             )}
 

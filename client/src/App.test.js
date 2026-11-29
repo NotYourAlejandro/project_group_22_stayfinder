@@ -3,6 +3,14 @@ import App from "./App";
 
 beforeEach(() => {
   global.fetch = jest.fn((url) => {
+    if (url === "/api/auth/me") {
+      return Promise.resolve({
+        ok: false,
+        status: 401,
+        json: () => Promise.resolve({ error: "Not signed in." }),
+      });
+    }
+
     if (url === "/api/users/1") {
       return Promise.resolve({
         ok: true,

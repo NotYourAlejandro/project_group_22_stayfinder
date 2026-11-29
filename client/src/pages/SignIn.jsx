@@ -35,10 +35,11 @@ function SignIn() {
 
         <form onSubmit={handleSubmit} className="auth-form">
           <div className="form-group">
-            <label htmlFor="name">Username:</label>
+            <label htmlFor="name">Username or Email:</label>
             <input
               type="text"
               id="name"
+              autoComplete="username"
               value={name}
               onChange={(event) => setName(event.target.value)}
               required
@@ -50,6 +51,7 @@ function SignIn() {
             <input
               type="password"
               id="password"
+              autoComplete="current-password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               required

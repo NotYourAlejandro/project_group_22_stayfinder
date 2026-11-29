@@ -487,16 +487,60 @@ box shadows: slategray
   box-shadow: 0 5px 15px slategray;
 }
 
-.profile-dropdown a {
+.profile-dropdown a,
+.profile-dropdown button {
   display: block;
+  width: 100%;
   padding: 10px 16px;
+  border: none;
+  background: transparent;
   color: slategray;
+  text-align: left;
   text-decoration: none;
+  font: inherit;
   font-size: 14px;
+  cursor: pointer;
+  box-sizing: border-box;
 }
 
-.profile-dropdown a:hover {
-  background: mintcream;
+.profile-dropdown a:hover,
+.profile-dropdown button:hover {
+  background: honeydew;
+  color: darkslategray;
+}
+
+.avatar-initials {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: darkcyan;
+  color: mintcream;
+  font-family: Arial, sans-serif;
+  font-weight: 700;
+  user-select: none;
+}
+
+.profile-button .avatar-initials {
+  width: 100%;
+  height: 100%;
+  font-size: 16px;
+}
+
+.profile-avatar.avatar-initials {
+  box-sizing: border-box;
+  font-size: 4.5rem;
+}
+
+.header-error {
+  position: absolute;
+  top: 100%;
+  right: 5%;
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: firebrick;
+  color: mintcream;
+  font-size: 13px;
 }
 
 a.listing-host {
@@ -737,10 +781,91 @@ a.listing-host {
   border: 3px solid darkcyan;
 }
 
+.profile-image-column {
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 10px;
+}
+
+.profile-avatar-edit {
+  position: relative;
+  display: block;
+  width: 100%;
+  max-width: 220px;
+  aspect-ratio: 1;
+  padding: 0;
+  overflow: hidden;
+  border: 3px solid darkcyan;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+
+.profile-avatar-edit:disabled {
+  cursor: wait;
+}
+
+.profile-avatar-edit:focus-visible {
+  outline: 3px solid teal;
+  outline-offset: 3px;
+}
+
+.profile-avatar-edit .profile-avatar {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  border: none;
+  border-radius: 0;
+}
+
+.profile-avatar-edit-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 24%;
+  padding-bottom: 4%;
+  box-sizing: border-box;
+  background: rgba(0, 0, 0, 0.5);
+  color: white;
+  transition: background 0.2s ease;
+}
+
+.profile-avatar-edit:hover .profile-avatar-edit-bar {
+  background: rgba(0, 0, 0, 0.65);
+}
+
+.profile-avatar-edit-bar svg {
+  width: 24px;
+  height: 24px;
+  fill: currentColor;
+}
+
+.profile-avatar-edit-text {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.profile-avatar-error {
+  margin: 0;
+  padding: 8px 12px;
+  max-width: 220px;
+  border-radius: 8px;
+  background: firebrick;
+  color: mintcream;
+  font-size: 13px;
+  text-align: center;
+}
+
+/* Top-anchored so the name and avatar stay put when an inline editor expands the card. */
 .profile-content {
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-start;
 }
 
 .profile-header-row {
@@ -783,6 +908,120 @@ a.listing-host {
   line-height: 1.7;
 }
 
+.editable-field {
+  position: relative;
+}
+
+.editable-field.is-editable > p {
+  padding-right: 40px;
+}
+
+.editable-edit {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: darkcyan;
+  cursor: pointer;
+}
+
+.editable-edit:hover {
+  background: honeydew;
+  color: teal;
+}
+
+.editable-edit svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+}
+
+.editable-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.editable-form input,
+.editable-form textarea {
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid darkcyan;
+  border-radius: 8px;
+  font: inherit;
+  line-height: 1.6;
+  color: darkslategray;
+  box-sizing: border-box;
+}
+
+.editable-form textarea {
+  resize: vertical;
+}
+
+.editable-form input:focus,
+.editable-form textarea:focus {
+  outline: none;
+  border-color: teal;
+  box-shadow: 0 0 0 1px slategray;
+}
+
+.editable-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.editable-cancel,
+.editable-save {
+  padding: 9px 20px;
+  border: none;
+  border-radius: 8px;
+  color: mintcream;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.editable-cancel {
+  background: firebrick;
+}
+
+.editable-cancel:hover {
+  background: darkred;
+}
+
+.editable-save {
+  background: green;
+}
+
+.editable-save:hover {
+  background: darkgreen;
+}
+
+.editable-cancel:disabled,
+.editable-save:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.editable-error {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: firebrick;
+  color: mintcream;
+  font-size: 13px;
+}
+
 .profile-stats {
   display: flex;
   gap: 22px;
@@ -819,6 +1058,17 @@ a.listing-host {
 
 .profile-listings-grid {
   margin-top: 18px;
+}
+
+.profile-listings-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 180px;
+  margin: 18px 0 0;
+  color: gray;
+  font-size: 1rem;
+  text-align: center;
 }
 
 @media (max-width: 600px) {
@@ -1112,4 +1362,132 @@ a.listing-host {
   display: inline-block;
   margin-top: 10px;
   margin-bottom: 20px;
+}
+
+/* ================================
+   Sign in / Sign up pages
+================================ */
+
+.auth-page {
+  display: flex;
+  justify-content: center;
+  margin: 60px auto;
+  padding: 0 25px;
+  color: slategray;
+  font-family: Arial, sans-serif;
+}
+
+.auth-container {
+  width: 100%;
+  max-width: 420px;
+  background: mintcream;
+  padding: 35px;
+  border: 1px solid darkcyan;
+  border-radius: 14px;
+  box-shadow: 0 4px 18px slategray;
+  box-sizing: border-box;
+}
+
+.auth-container h2 {
+  margin: 0 0 24px;
+  color: darkslategray;
+  font-size: 1.75rem;
+  text-align: center;
+}
+
+.auth-container p {
+  margin: 14px 0 0;
+  text-align: center;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin-bottom: 10px;
+}
+
+.auth-page .form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.auth-page .form-group label {
+  color: darkslategray;
+  font-weight: 600;
+}
+
+.auth-page .form-group input {
+  padding: 12px 14px;
+  border: 1px solid darkcyan;
+  border-radius: 8px;
+  font: inherit;
+  box-sizing: border-box;
+}
+
+.auth-page .form-group input:focus {
+  outline: none;
+  border-color: teal;
+  box-shadow: 0 0 0 1px slategray;
+}
+
+.auth-page .my-btn {
+  margin-top: 6px;
+  padding: 13px 25px;
+  border: none;
+  border-radius: 8px;
+  background: green;
+  color: mintcream;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.auth-page .my-btn:hover {
+  background: darkgreen;
+}
+
+.auth-page .my-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.auth-page .my-link {
+  color: darkcyan;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.auth-page .my-link:hover {
+  color: teal;
+  text-decoration: underline;
+}
+
+.auth-page .error {
+  margin: 0 0 18px;
+  padding: 12px 15px;
+  border-radius: 8px;
+  background: firebrick;
+  color: mintcream;
+  border: 1px solid darkred;
+  text-align: left;
+}
+
+@media (max-width: 600px) {
+  .auth-page {
+    margin: 25px auto;
+    padding: 0 15px;
+  }
+
+  .auth-container {
+    padding: 22px;
+  }
+}
+
+/* Keep faces in frame when portrait-shaped avatars are cropped to a circle. */
+.profile-avatar,
+.profile-button img,
+.host-image {
+  object-position: center top;
 }
