@@ -37,7 +37,7 @@ erDiagram
     listing_images {
         integer id PK "identity"
         integer listing_id FK "NOT NULL, -> listings.id, ON DELETE CASCADE"
-        text url UK "NOT NULL, globally unique"
+        text url "NOT NULL, unique per listing"
         integer position "NOT NULL, default 0, >= 0"
     }
 
