@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router-dom";
 import ListingGrid from "../components/ListingGrid";
+import { applyFilters, parseFilters } from "../utils/listingFilters";
 
 function Home() {
   const [listings, setListings] = useState([]);
@@ -21,30 +22,8 @@ function Home() {
       .finally(() => setLoading(false));
   }, []);
 
-  const searchQuery = useMemo(() => {
-    const params = new URLSearchParams(location.search);
-    return (params.get("search") || "").trim().toLowerCase();
-  }, [location.search]);
-
-  const filteredListings = useMemo(() => {
-    if (!searchQuery) {
-      return listings;
-    }
-
-    return listings.filter((listing) => {
-      const textToSearch = [
-        listing.name,
-        listing.description,
-        listing.location,
-        (listing.amenities || []).join(" "),
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-
-      return textToSearch.includes(searchQuery);
-    });
-  }, [listings, searchQuery]);
+  const filters = useMemo(() => parseFilters(location.search), [location.search]);
+  const filteredListings = useMemo(() => applyFilters(listings, filters), [listings, filters]);
 
   if (loading) {
     return <main className="home-page"><div className="home-state">Loading listings...</div></main>;
@@ -57,9 +36,9 @@ function Home() {
   return (
     <main className="home-page">
       {filteredListings.length === 0 ? (
-        <div className="home-state">No listings match your search right now.</div>
+        <div className="home-state">No listings match your search and filters.</div>
       ) : (
-        <ListingGrid listings={filteredListings} />
+        <ListingGrid listings={filteredListings} highlightedAmenities={filters.amenities} />
       )}
     </main>
   );
