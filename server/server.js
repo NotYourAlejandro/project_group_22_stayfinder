@@ -1,136 +1,106 @@
+require("dotenv").config({ path: `${__dirname}/.env` });
+
 const express = require("express");
+const { Pool } = require("pg");
+const passport = require("passport");
+const LocalStrategy = require("passport-local").Strategy;
+const bcrypt = require("bcryptjs");
+const crypto = require("crypto");
+const fs = require("fs/promises");
+const path = require("path");
+const session = require("express-session");
+const connectPgSimple = require("connect-pg-simple");
 
 const app = express();
-const port = 5000;
-
-const users = [
-  {
-    id: 1,
-    firstName: "John",
-    lastName: "Doe",
-    email: "john.doe@example.com",
-    profileImage: "https://2.gravatar.com/avatar/bfb8c98eded7d1fbd7a86daed7f63874b82056ef700901e57b5b238c2bd5dc64?size=256&d=initials",
-    bio: "Weekend host and avid traveler who loves helping guests discover the city.",
-    city: "Portland",
-    listings: [1, 3],
-  },
-  {
-    id: 2,
-    firstName: "Jane",
-    lastName: "Roe",
-    email: "jane.roe@example.com",
-    profileImage: "https://2.gravatar.com/avatar/ae8395a46700c0c7db04e5887380a3e8179a6a654671ce394daa4afe216bfd75?size=256&d=initials",
-    bio: "Design-minded host with a love for cozy stays and local food spots.",
-    city: "Seattle",
-    listings: [2],
-  },
-  {
-    id: 3,
-    firstName: "Alicia",
-    lastName: "Nguyen",
-    email: "alicia@example.com",
-    profileImage: "https://images.unsplash.com/photo-1487412720507-e7ab37603c6f?auto=format&fit=crop&w=300&q=80",
-    bio: "Host and photographer capturing the best corners of the city.",
-    city: "Austin",
-    listings: [4],
-  },
+const port = Number(process.env.PORT || 5000);
+const database = new Pool({
+  host: process.env.PG_HOST || "/var/run/postgresql",
+  port: Number(process.env.PG_PORT || 5432),
+  database: process.env.PG_DATABASE || "cs312-final-project",
+  user: process.env.PG_USER || process.env.USER || process.env.LOGNAME,
+  password: process.env.PG_PASSWORD || undefined,
+});
+const sessionSecret =
+  process.env.SESSION_SECRET ||
+  (process.env.NODE_ENV === "production" ? null : "local-development-session-secret");
+if (!sessionSecret) {
+  throw new Error("SESSION_SECRET must be set in production.");
+}
+const amenityOptions = [
+  "Wi-Fi", "Pool", "Dog friendly", "Cat friendly", "Kitchen", "Parking", "Gym",
+  "Fireplace", "Lake view", "Workspace", "Private bath", "Patio", "Laundry",
+  "Rooftop", "Coffee bar",
 ];
-
-let listings = [
-  {
-    id: 1,
-    authorId: 1,
-    name: "Modern Downtown Loft",
-    description: "A bright downtown loft with a full kitchen, rooftop access, and walking distance to all the best restaurants.",
-    price: 180,
-    location: "Portland, OR",
-    phone_number: "(503) 555-0121",
-    images: [
-      "https://images.unsplash.com/photo-1505693416388-ac5ce068fe85?auto=format&fit=crop&w=1200&q=80",
-      "https://images.unsplash.com/photo-1494526585095-c41746248156?auto=format&fit=crop&w=1200&q=80",
-      "https://images.unsplash.com/photo-1484154218962-a197022b5858?auto=format&fit=crop&w=1200&q=80",
-      "https://images.unsplash.com/photo-1600210492486-724fe5c67fb0?auto=format&fit=crop&w=1200&q=80",
-      "https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?auto=format&fit=crop&w=1200&q=80",
-    ],
-    amenities: ["Wi-Fi", "Kitchen", "Parking", "Gym"],
-    reviews: [
-      {
-        authorId: 2,
-        rating: 5,
-        hostRating: 4,
-        amenityRatings: { "Wi-Fi": 5, Kitchen: 4, Parking: 3, Gym: 4 },
-        title: "Lovely stay",
-        content: "The apartment was clean, bright, and a perfect base for exploring the city.",
-      },
-    ],
-  },
-  {
-    id: 2,
-    authorId: 2,
-    name: "Lakefront Cabin Retreat",
-    description: "A cozy cabin near the water with a deck, fireplace, and sunset views over the lake.",
-    price: 220,
-    location: "Seattle, WA",
-    phone_number: "(206) 555-0198",
-    images: [
-      "https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?auto=format&fit=crop&w=1200&q=80",
-      "https://images.unsplash.com/photo-1445019980597-93fa8acb246c?auto=format&fit=crop&w=1200&q=80",
-      "https://images.unsplash.com/photo-1523217582562-09d0def993a6?auto=format&fit=crop&w=1200&q=80",
-      "https://images.unsplash.com/photo-1600607687920-4e2a09cf159d?auto=format&fit=crop&w=1200&q=80",
-      "https://images.unsplash.com/photo-1600566753086-00f18fb6b3ea?auto=format&fit=crop&w=1200&q=80",
-    ],
-    amenities: ["Fireplace", "Lake view", "Workspace", "Wi-Fi"],
-    reviews: [
-      {
-        authorId: 1,
-        rating: 4,
-        hostRating: 5,
-        amenityRatings: { "Wi-Fi": 4, "Lake view": 5, Workspace: 5 },
-        title: "Peaceful and comfortable",
-        content: "The place felt calm, stylish, and perfectly suited for a weekend away.",
-      },
-    ],
-  },
-  {
-    id: 3,
-    authorId: 1,
-    name: "Garden Studio",
-    description: "A private studio tucked behind a garden with a soaking tub and balcony seating.",
-    price: 140,
-    location: "Portland, OR",
-    phone_number: "(503) 555-0137",
-    images: [
-      "https://images.unsplash.com/photo-1505693416388-ac5ce068fe85?auto=format&fit=crop&w=1200&q=80",
-      "https://images.unsplash.com/photo-1494526585095-c41746248156?auto=format&fit=crop&w=1200&q=80",
-      "https://images.unsplash.com/photo-1600210491892-03d54c0aaf87?auto=format&fit=crop&w=1200&q=80",
-      "https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?auto=format&fit=crop&w=1200&q=80",
-      "https://images.unsplash.com/photo-1600566753086-00f18fb6b3ea?auto=format&fit=crop&w=1200&q=80",
-    ],
-    amenities: ["Private bath", "Patio", "Wi-Fi", "Laundry"],
-    reviews: [],
-  },
-  {
-    id: 4,
-    authorId: 3,
-    name: "Sunset Rooftop Escape",
-    description: "A stylish rooftop apartment with city views, a bar cart, and tune-ready sound system.",
-    price: 210,
-    location: "Austin, TX",
-    phone_number: "(512) 555-0104",
-    images: [
-      "https://images.unsplash.com/photo-1505693416388-ac5ce068fe85?auto=format&fit=crop&w=1200&q=80",
-      "https://images.unsplash.com/photo-1494526585095-c41746248156?auto=format&fit=crop&w=1200&q=80",
-      "https://images.unsplash.com/photo-1523217582562-09d0def993a6?auto=format&fit=crop&w=1200&q=80",
-      "https://images.unsplash.com/photo-1600210492486-724fe5c67fb0?auto=format&fit=crop&w=1200&q=80",
-      "https://images.unsplash.com/photo-1600607687920-4e2a09cf159d?auto=format&fit=crop&w=1200&q=80",
-    ],
-    amenities: ["Rooftop", "Wi-Fi", "Coffee bar", "Parking"],
-    reviews: [],
-  },
-];
+const propertyTypes = ["apartment", "house", "villa"];
+const uploadsDir = path.join(__dirname, "uploads");
+const maxProfileImageBytes = 5 * 1024 * 1024;
 
 app.use(express.json());
+app.use(
+  "/uploads",
+  express.static(uploadsDir, {
+    maxAge: "7d",
+    setHeaders: (res) => res.setHeader("X-Content-Type-Options", "nosniff"),
+  }),
+);
 app.use(express.urlencoded({ extended: true }));
+app.use(
+  session({
+    store: new (connectPgSimple(session))({
+      pool: database,
+      tableName: "user_sessions",
+      createTableIfMissing: true,
+    }),
+    secret: sessionSecret,
+    resave: false,
+    saveUninitialized: false,
+    cookie: {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+    },
+  }),
+);
+app.use(passport.initialize());
+app.use(passport.session());
+
+passport.use(
+  new LocalStrategy({ usernameField: "username" }, async (username, password, done) => {
+    if (typeof username !== "string" || typeof password !== "string") {
+      return done(null, false);
+    }
+    try {
+      const { rows } = await database.query(
+        `SELECT id, username, email, password_hash, first_name, last_name,
+                profile_image, bio, city
+         FROM users WHERE lower(username) = lower($1) OR lower(email) = lower($1)
+         LIMIT 1`,
+        [username],
+      );
+      const user = rows[0];
+      if (!user || !(await bcrypt.compare(password, user.password_hash))) {
+        return done(null, false);
+      }
+      return done(null, user);
+    } catch (error) {
+      return done(error);
+    }
+  }),
+);
+
+passport.serializeUser((user, done) => done(null, user.id));
+passport.deserializeUser(async (id, done) => {
+  try {
+    const { rows } = await database.query(
+      `SELECT id, username, email, first_name, last_name, profile_image, bio, city
+       FROM users WHERE id = $1`,
+      [id],
+    );
+    done(null, rows[0] || false);
+  } catch (error) {
+    done(error);
+  }
+});
 
 function calculateAverage(ratings) {
   if (!ratings.length) return null;
@@ -138,7 +108,49 @@ function calculateAverage(ratings) {
   return Number((total / ratings.length).toFixed(1));
 }
 
-function calculateRatingSummary(listing) {
+async function loadListings() {
+  const { rows } = await database.query(`
+    SELECT l.id, l.author_id AS "authorId", l.name, l.description,
+           l.price::float AS price, l.location, l.phone_number,
+           l.property_type AS "propertyType", l.property_size AS "propertySize",
+           l.bed_count AS "bedCount", l.bath_count AS "bathCount",
+           COALESCE((
+             SELECT json_agg(i.url ORDER BY i.position)
+             FROM listing_images i WHERE i.listing_id = l.id
+           ), '[]'::json) AS images,
+           COALESCE((
+             SELECT json_agg(a.amenity ORDER BY a.amenity)
+             FROM listing_amenities a WHERE a.listing_id = l.id
+           ), '[]'::json) AS amenities,
+           COALESCE((
+             SELECT json_agg(json_build_object(
+               'id', r.id,
+               'authorId', r.author_id,
+               'author', json_build_object(
+                 'id', u.id,
+                 'firstName', u.first_name,
+                 'lastName', u.last_name,
+                 'profileImage', u.profile_image
+               ),
+               'rating', r.rating,
+               'hostRating', r.host_rating,
+               'amenityRatings', COALESCE((
+                 SELECT json_object_agg(ar.amenity, ar.rating)
+                 FROM review_amenity_ratings ar WHERE ar.review_id = r.id
+               ), '{}'::json),
+               'title', r.title,
+               'content', r.content
+             ) ORDER BY r.created_at)
+             FROM reviews r JOIN users u ON u.id = r.author_id
+             WHERE r.listing_id = l.id
+           ), '[]'::json) AS reviews
+    FROM listings l
+    ORDER BY l.id
+  `);
+  return rows;
+}
+
+function calculateRatingSummary(listing, listings) {
   const reviews = listing.reviews || [];
   const propertyRating = calculateAverage(reviews.map((review) => review.rating));
   const hostListings = listings.filter((item) => item.authorId === listing.authorId);
@@ -159,7 +171,7 @@ function calculateRatingSummary(listing) {
   return { propertyRating, hostRating, amenityRatings };
 }
 
-function serializeUser(user) {
+function serializeUser(user, listings) {
   const userListings = listings.filter((listing) => listing.authorId === user.id);
   const ratings = userListings.flatMap((listing) =>
     (listing.reviews || []).map((review) => review.hostRating).filter((rating) => Number.isInteger(rating)),
@@ -167,10 +179,11 @@ function serializeUser(user) {
 
   return {
     id: user.id,
-    firstName: user.firstName,
-    lastName: user.lastName,
+    username: user.username,
+    firstName: user.first_name,
+    lastName: user.last_name,
     email: user.email,
-    profileImage: user.profileImage,
+    profileImage: user.profile_image,
     bio: user.bio,
     city: user.city,
     listings: userListings.map((listing) => ({
@@ -186,83 +199,309 @@ function serializeUser(user) {
   };
 }
 
-app.get("/api/listings", (req, res) => {
-  res.json(listings);
+function requireAuthentication(req, res, next) {
+  if (req.isAuthenticated()) return next();
+  return res.status(401).json({ error: "Please sign in to continue." });
+}
+
+// Gravatar serves the user's avatar if the email has one; otherwise d=initials
+// makes it render the user's first/last initials instead.
+function gravatarUrl(email, firstName, lastName) {
+  const hash = crypto.createHash("sha256").update(email.trim().toLowerCase()).digest("hex");
+  const params = new URLSearchParams({ s: "256", d: "initials", name: `${firstName} ${lastName}` });
+  return `https://gravatar.com/avatar/${hash}?${params}`;
+}
+
+function publicAccount(user) {
+  return {
+    id: user.id,
+    username: user.username,
+    firstName: user.first_name,
+    lastName: user.last_name,
+    email: user.email,
+    profileImage: user.profile_image,
+    bio: user.bio,
+    city: user.city,
+  };
+}
+
+app.post("/api/auth/signup", async (req, res, next) => {
+  const { username, password } = req.body;
+  const email = typeof req.body.email === "string" ? req.body.email.trim().toLowerCase() : "";
+  const firstName = typeof req.body.firstName === "string" ? req.body.firstName.trim() : "";
+  const lastName = typeof req.body.lastName === "string" ? req.body.lastName.trim() : "";
+  if (
+    typeof username !== "string" ||
+    !/^[a-zA-Z0-9_-]{3,32}$/.test(username) ||
+    typeof password !== "string" ||
+    password.length < 8
+  ) {
+    return res.status(400).json({
+      error: "Username must be 3-32 letters, numbers, underscores, or hyphens; password must be at least 8 characters.",
+    });
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+    return res.status(400).json({ error: "Please enter a valid email address." });
+  }
+  if (!firstName || !lastName || firstName.length > 100 || lastName.length > 100) {
+    return res.status(400).json({ error: "First and last name are required (up to 100 characters each)." });
+  }
+
+  try {
+    const passwordHash = await bcrypt.hash(password, 12);
+    const normalizedUsername = username.toLowerCase();
+    const { rows } = await database.query(
+      `INSERT INTO users (username, email, first_name, last_name, password_hash, profile_image, city)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       RETURNING id, username, email, first_name, last_name, profile_image, bio, city`,
+      [normalizedUsername, email, firstName, lastName, passwordHash, gravatarUrl(email, firstName, lastName), defaultCity],
+    );
+    req.logIn(rows[0], (error) => {
+      if (error) return next(error);
+      return res.status(201).json({ user: publicAccount(rows[0]) });
+    });
+  } catch (error) {
+    if (error.code === "23505") {
+      const field = error.constraint === "users_email_key" ? "email" : "username";
+      return res.status(409).json({ error: `That ${field} is already in use.` });
+    }
+    return next(error);
+  }
 });
 
-app.post("/api/listings", (req, res) => {
-  const { authorId, name, description, price, images, amenities, location, phone_number } = req.body;
+app.post("/api/auth/login", (req, res, next) => {
+  passport.authenticate("local", (error, user) => {
+    if (error) return next(error);
+    if (!user) return res.status(401).json({ error: "Invalid username/email or password." });
+    req.logIn(user, (loginError) => {
+      if (loginError) return next(loginError);
+      return res.json({ user: publicAccount(user) });
+    });
+  })(req, res, next);
+});
 
-  if (!Number.isInteger(authorId) || !name?.trim() || !description?.trim() || !Number.isFinite(Number(price)) || Number(price) <= 0) {
+// Identify uploads by their leading bytes rather than trusting the client's
+// Content-Type, so only real PNG/JPEG/GIF/WebP files are ever stored.
+function detectImageExtension(buffer) {
+  if (buffer.length < 12) return null;
+  if (buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "png";
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return "jpg";
+  if (buffer.subarray(0, 4).toString("ascii") === "GIF8") return "gif";
+  if (buffer.subarray(0, 4).toString("ascii") === "RIFF" && buffer.subarray(8, 12).toString("ascii") === "WEBP") {
+    return "webp";
+  }
+  return null;
+}
+
+app.put(
+  "/api/users/me/profile-image",
+  requireAuthentication,
+  express.raw({ type: "image/*", limit: maxProfileImageBytes }),
+  async (req, res, next) => {
+    if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+      return res.status(400).json({ error: "Please choose an image to upload." });
+    }
+    const extension = detectImageExtension(req.body);
+    if (!extension) {
+      return res.status(415).json({ error: "Profile pictures must be PNG, JPEG, GIF, or WebP images." });
+    }
+
+    try {
+      await fs.mkdir(uploadsDir, { recursive: true });
+      const filename = `${req.user.id}-${crypto.randomBytes(8).toString("hex")}.${extension}`;
+      await fs.writeFile(path.join(uploadsDir, filename), req.body);
+
+      const previousImage = req.user.profile_image;
+      const { rows } = await database.query(
+        `UPDATE users SET profile_image = $1 WHERE id = $2
+         RETURNING id, username, email, first_name, last_name, profile_image, bio, city`,
+        [`/uploads/${filename}`, req.user.id],
+      );
+
+      if (previousImage?.startsWith("/uploads/")) {
+        fs.unlink(path.join(uploadsDir, path.basename(previousImage))).catch(() => {});
+      }
+      return res.json({ user: publicAccount(rows[0]) });
+    } catch (error) {
+      return next(error);
+    }
+  },
+);
+
+const maxBioLength = 1000;
+const maxCityLength = 100;
+const defaultCity = "Unknown";
+
+// Update the signed-in user's editable profile fields (any subset of bio, city).
+app.patch("/api/users/me", requireAuthentication, async (req, res, next) => {
+  const { bio, city } = req.body;
+  const updates = {};
+
+  if (bio !== undefined) {
+    if (typeof bio !== "string") return res.status(400).json({ error: "Bio must be text." });
+    const trimmedBio = bio.trim();
+    if (trimmedBio.length > maxBioLength) {
+      return res.status(400).json({ error: `Bio must be ${maxBioLength} characters or fewer.` });
+    }
+    updates.bio = trimmedBio || null;
+  }
+
+  if (city !== undefined) {
+    if (typeof city !== "string") return res.status(400).json({ error: "Location must be text." });
+    const trimmedCity = city.trim();
+    if (trimmedCity.length > maxCityLength) {
+      return res.status(400).json({ error: `Location must be ${maxCityLength} characters or fewer.` });
+    }
+    updates.city = trimmedCity || defaultCity;
+  }
+
+  const columns = Object.keys(updates);
+  if (!columns.length) {
+    return res.status(400).json({ error: "Nothing to update." });
+  }
+
+  try {
+    const assignments = columns.map((column, index) => `${column} = $${index + 1}`).join(", ");
+    const { rows } = await database.query(
+      `UPDATE users SET ${assignments} WHERE id = $${columns.length + 1}
+       RETURNING id, username, email, first_name, last_name, profile_image, bio, city`,
+      [...columns.map((column) => updates[column]), req.user.id],
+    );
+    return res.json({ user: publicAccount(rows[0]) });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.get("/api/auth/me", (req, res) => {
+  if (!req.isAuthenticated()) return res.status(401).json({ error: "Not signed in." });
+  return res.json({ user: publicAccount(req.user) });
+});
+
+app.post("/api/auth/logout", (req, res, next) => {
+  req.logOut((error) => {
+    if (error) return next(error);
+    req.session.destroy((sessionError) => {
+      if (sessionError) return next(sessionError);
+      res.clearCookie("connect.sid");
+      return res.status(204).end();
+    });
+  });
+});
+
+app.get("/api/listings", async (req, res) => {
+  res.json(await loadListings());
+});
+
+app.post("/api/listings", requireAuthentication, async (req, res) => {
+  const {
+    name, description, price, images, amenities, location, phone_number,
+    propertyType = "apartment", propertySize, bedCount, bathCount,
+  } = req.body;
+
+  if (
+    typeof name !== "string" || !name.trim() ||
+    typeof description !== "string" || !description.trim() ||
+    !Number.isFinite(Number(price)) || Number(price) <= 0 ||
+    typeof location !== "string" || !location.trim() ||
+    !propertyTypes.includes(propertyType) ||
+    !Number.isInteger(Number(propertySize)) || Number(propertySize) <= 0 ||
+    !Number.isInteger(Number(bedCount)) || Number(bedCount) < 0 ||
+    !Number.isInteger(Number(bathCount)) || Number(bathCount) < 0
+  ) {
     return res.status(400).json({ error: "Please provide valid listing information." });
   }
-
-  const owner = users.find((user) => user.id === authorId);
-  if (!owner) {
-    return res.status(404).json({ error: "User not found." });
-  }
-
   if (images !== undefined && (!Array.isArray(images) || !images.every((image) => typeof image === "string"))) {
     return res.status(400).json({ error: "Images must be an array of strings." });
   }
-
-  if (amenities !== undefined && (!Array.isArray(amenities) || !amenities.every((amenity) => typeof amenity === "string"))) {
-    return res.status(400).json({ error: "Amenities must be an array of strings." });
+  if (amenities !== undefined && (!Array.isArray(amenities) || !amenities.every((amenity) => amenityOptions.includes(amenity)))) {
+    return res.status(400).json({ error: "One or more amenities are not supported." });
   }
 
-  const newListing = {
-    id: listings.length > 0 ? Math.max(...listings.map((listing) => listing.id)) + 1 : 1,
-    authorId,
-    name: name.trim(),
-    description: description.trim(),
-    price: Number(price),
-    location: location || "Unknown location",
-    phone_number: phone_number || "",
-    images: images || [],
-    amenities: amenities || [],
-    reviews: [],
-  };
-
-  listings.push(newListing);
-  owner.listings = owner.listings || [];
-  owner.listings.push(newListing.id);
-
-  res.status(201).json({ message: "Listing created successfully.", listing: newListing });
+  const client = await database.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await client.query(
+      `INSERT INTO listings
+         (author_id, name, description, price, location, phone_number,
+          property_type, property_size, bed_count, bath_count)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       RETURNING id`,
+      [
+        req.user.id, name.trim(), description.trim(), Number(price), location.trim(),
+        phone_number || "", propertyType, Number(propertySize), Number(bedCount), Number(bathCount),
+      ],
+    );
+    const listingId = result.rows[0].id;
+    for (const [position, image] of (images || []).entries()) {
+      await client.query(
+        "INSERT INTO listing_images (listing_id, url, position) VALUES ($1, $2, $3)",
+        [listingId, image, position],
+      );
+    }
+    for (const amenity of amenities || []) {
+      await client.query(
+        "INSERT INTO listing_amenities (listing_id, amenity) VALUES ($1, $2)",
+        [listingId, amenity],
+      );
+    }
+    await client.query("COMMIT");
+    const listing = (await loadListings()).find((item) => item.id === listingId);
+    return res.status(201).json({ message: "Listing created successfully.", listing });
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 });
 
-app.get("/api/listings/:id", (req, res) => {
+app.get("/api/listings/:id", async (req, res) => {
   const id = Number(req.params.id);
 
   if (!Number.isInteger(id) || id <= 0) {
     return res.status(400).json({ error: "Invalid listing ID." });
   }
 
+  const listings = await loadListings();
   const listing = listings.find((item) => item.id === id);
   if (!listing) {
     return res.status(404).json({ error: "Listing not found." });
   }
 
-  const owner = users.find((user) => user.id === listing.authorId);
+  const { rows } = await database.query(
+    `SELECT id, first_name, last_name, profile_image
+     FROM users WHERE id = $1`,
+    [listing.authorId],
+  );
+  const owner = rows[0];
 
   res.json({
     ...listing,
     owner: owner
       ? {
           id: owner.id,
-          firstName: owner.firstName,
-          lastName: owner.lastName,
-          profileImage: owner.profileImage,
+          firstName: owner.first_name,
+          lastName: owner.last_name,
+          profileImage: owner.profile_image,
         }
       : null,
-    ratingSummary: calculateRatingSummary(listing),
+    ratingSummary: calculateRatingSummary(listing, listings),
   });
 });
 
-app.get("/api/users", (req, res) => {
-  res.json(users.map(serializeUser));
+app.get("/api/users", async (req, res) => {
+  const [users, listings] = await Promise.all([
+    database.query(
+      `SELECT id, username, email, first_name, last_name, profile_image, bio, city
+       FROM users ORDER BY id`,
+    ).then((result) => result.rows),
+    loadListings(),
+  ]);
+  res.json(users.map((user) => serializeUser(user, listings)));
 });
 
-app.get("/api/users/:id", (req, res) => {
+app.get("/api/users/:id", async (req, res) => {
   const id = Number(req.params.id);
 
   if (!Number.isInteger(id) || id <= 0) {
@@ -272,40 +511,36 @@ app.get("/api/users/:id", (req, res) => {
     });
   }
 
-  const user = users.find((member) => member.id === id);
+  const [userResult, listings] = await Promise.all([
+    database.query(
+      `SELECT id, username, email, first_name, last_name, profile_image, bio, city
+       FROM users WHERE id = $1`,
+      [id],
+    ),
+    loadListings(),
+  ]);
+  const user = userResult.rows[0];
   if (!user) {
     return res.status(404).json({ error: "User not found." });
   }
 
-  res.json(serializeUser(user));
+  res.json(serializeUser(user, listings));
 });
 
-app.post("/api/listings/:id/reviews", (req, res) => {
+app.post("/api/listings/:id/reviews", requireAuthentication, async (req, res) => {
   const id = Number(req.params.id);
 
   if (!Number.isInteger(id) || id <= 0) {
     return res.status(400).json({ error: "Invalid listing ID." });
   }
 
+  const listings = await loadListings();
   const listing = listings.find((item) => item.id === id);
   if (!listing) {
     return res.status(404).json({ error: "Listing not found." });
   }
 
-  const { authorId, rating, hostRating, amenityRatings, title, content } = req.body;
-
-  if (!Number.isInteger(authorId) || authorId <= 0) {
-    return res.status(400).json({ error: "A valid author ID is required." });
-  }
-
-  const reviewer = users.find((user) => user.id === authorId);
-  if (!reviewer) {
-    return res.status(404).json({ error: "User not found." });
-  }
-
-  if (listing.reviews.some((review) => review.authorId === authorId)) {
-    return res.status(409).json({ error: "You have already reviewed this listing." });
-  }
+  const { rating, hostRating, amenityRatings, title, content } = req.body;
 
   if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
     return res.status(400).json({ error: "Property rating must be between 1 and 5." });
@@ -325,7 +560,7 @@ app.post("/api/listings/:id/reviews", (req, res) => {
   }
 
   for (const [amenity, amenityRating] of Object.entries(ratings)) {
-    if (!listing.amenities.includes(amenity)) {
+    if (!listing.amenities.includes(amenity) || !amenityOptions.includes(amenity)) {
       return res.status(400).json({ error: `${amenity} is not an amenity offered by this listing.` });
     }
 
@@ -334,20 +569,59 @@ app.post("/api/listings/:id/reviews", (req, res) => {
     }
   }
 
-  const newReview = {
-    authorId,
-    rating,
-    hostRating,
-    amenityRatings: ratings,
-    title: title.trim(),
-    content: content.trim(),
-  };
-
-  listing.reviews.push(newReview);
-
-  res.status(201).json({ message: "Review submitted successfully.", review: newReview });
+  const client = await database.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await client.query(
+      `INSERT INTO reviews (listing_id, author_id, rating, host_rating, title, content)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING id`,
+      [id, req.user.id, rating, hostRating, title.trim(), content.trim()],
+    );
+    for (const [amenity, amenityRating] of Object.entries(ratings)) {
+      await client.query(
+        `INSERT INTO review_amenity_ratings (review_id, amenity, rating)
+         VALUES ($1, $2, $3)`,
+        [result.rows[0].id, amenity, amenityRating],
+      );
+    }
+    await client.query("COMMIT");
+    const newReview = {
+      authorId: req.user.id,
+      rating,
+      hostRating,
+      amenityRatings: ratings,
+      title: title.trim(),
+      content: content.trim(),
+    };
+    return res.status(201).json({ message: "Review submitted successfully.", review: newReview });
+  } catch (error) {
+    await client.query("ROLLBACK");
+    if (error.code === "23505") {
+      return res.status(409).json({ error: "You have already reviewed this listing." });
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
 });
 
-app.listen(port, () => {
-  console.log(`Listening on port ${port}`);
+app.use((error, req, res, next) => {
+  console.error(error);
+  if (res.headersSent) return next(error);
+  if (error.type === "entity.too.large") {
+    return res.status(413).json({ error: "That image is too large (5 MB max)." });
+  }
+  return res.status(500).json({ error: "An unexpected server error occurred." });
 });
+
+database.query("SELECT 1 FROM users LIMIT 0")
+  .then(() => {
+    app.listen(port, () => {
+      console.log(`Listening on port ${port}`);
+    });
+  })
+  .catch((error) => {
+    console.error("Unable to connect to PostgreSQL:", error);
+    process.exitCode = 1;
+  });

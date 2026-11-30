@@ -1,13 +1,41 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import Avatar from "./Avatar.jsx";
 
 const logo = "/logo.png";
 
-function Header({ showSearchBar, user }) {
+function Header({ showSearchBar, user, onLogout }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [logoutError, setLogoutError] = useState("");
   const navigate = useNavigate();
   const location = useLocation();
+  const profileMenuRef = useRef(null);
+
+  // Close the profile menu on any click/tap outside it, on Escape, or on navigation.
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+
+    const handlePointerDown = (event) => {
+      if (!profileMenuRef.current?.contains(event.target)) {
+        setMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") setMenuOpen(false);
+    };
+
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [menuOpen]);
+
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [location.pathname]);
 
   useEffect(() => {
     setQuery(new URLSearchParams(location.search).get("search") || "");
@@ -29,6 +57,17 @@ function Header({ showSearchBar, user }) {
         trimmedQuery ? `/?search=${encodeURIComponent(trimmedQuery)}` : "/",
         { replace: true },
       );
+    }
+  };
+
+  const handleLogout = async () => {
+    setLogoutError("");
+    try {
+      await onLogout();
+      setMenuOpen(false);
+      navigate("/");
+    } catch (error) {
+      setLogoutError(error.message);
     }
   };
 
@@ -58,7 +97,7 @@ function Header({ showSearchBar, user }) {
       )}
 
       {user ? (
-        <div className="header-profile">
+        <div className="header-profile" ref={profileMenuRef}>
           <button
             className="profile-button"
             type="button"
@@ -66,7 +105,7 @@ function Header({ showSearchBar, user }) {
             aria-label="Open profile menu"
             onClick={() => setMenuOpen((open) => !open)}
           >
-            <img src={user.profileImage || user.profilePicture} alt="Profile" />
+            <Avatar user={user} />
           </button>
 
           {menuOpen && (
@@ -75,14 +114,14 @@ function Header({ showSearchBar, user }) {
                 <Link to="/profile">Profile</Link>
               </li>
               <li>
-                <Link to="/">Log Out</Link>
+                <button type="button" onClick={handleLogout}>Log Out</button>
               </li>
             </ul>
           )}
         </div>
       ) : (
         <div className="header-auth">
-          <Link to="/login" className="header-button">
+          <Link to="/signin" className="header-button">
             Log In
           </Link>
 
@@ -91,6 +130,7 @@ function Header({ showSearchBar, user }) {
           </Link>
         </div>
       )}
+      {logoutError && <span className="header-error" role="alert">{logoutError}</span>}
     </nav>
   );
 }

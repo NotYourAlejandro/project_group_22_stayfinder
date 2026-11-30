@@ -1,11 +1,21 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import ListingGrid from "../components/ListingGrid";
+import Avatar from "../components/Avatar.jsx";
+import EditableText from "../components/EditableText.jsx";
+import { useAuth } from "../context/AuthContext";
+
+const MAX_BIO_LENGTH = 1000;
+const MAX_CITY_LENGTH = 100;
 
 function Profile({ user: fallbackUser }) {
   const { id } = useParams();
   const [user, setUser] = useState(fallbackUser || null);
   const [loading, setLoading] = useState(true);
+  const { user: authUser, updateProfile, updateProfileImage } = useAuth();
+  const fileInputRef = useRef(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState("");
 
   useEffect(() => {
     const targetId = id ? Number(id) : fallbackUser?.id || 1;
@@ -22,18 +32,27 @@ function Profile({ user: fallbackUser }) {
       .finally(() => setLoading(false));
   }, [fallbackUser, id]);
 
-  const averageRating = useMemo(() => {
-    if (!user || !user.listings) {
-      return 0;
-    }
+  const handleImageChange = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
 
-    const snapshot = user.listings.map((listing) => listing.rating ?? 0);
-    if (!snapshot.length) {
-      return 0;
+    setUploadError("");
+    setUploading(true);
+    try {
+      const updated = await updateProfileImage(file);
+      setUser((current) => ({ ...current, profileImage: updated.profileImage }));
+    } catch (error) {
+      setUploadError(error.message);
+    } finally {
+      setUploading(false);
     }
+  };
 
-    return snapshot.reduce((sum, rating) => sum + rating, 0) / snapshot.length;
-  }, [user]);
+  const saveProfileField = async (field, value) => {
+    const updated = await updateProfile({ [field]: value });
+    setUser((current) => ({ ...current, [field]: updated[field] }));
+  };
 
   if (loading) {
     return <main className="profile-page"><div className="profile-state">Loading profile...</div></main>;
@@ -43,25 +62,77 @@ function Profile({ user: fallbackUser }) {
     return <main className="profile-page"><div className="profile-state">Profile not found.</div></main>;
   }
 
+  const isOwnProfile = Boolean(authUser && authUser.id === user.id);
+  const hasListings = Boolean(user.listings?.length);
+
   return (
     <main className="profile-page">
       <section className="profile-card">
         <div className="profile-image-column">
-          <img className="profile-avatar" src={user.profileImage || "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=300&q=80"} alt={`${user.firstName} ${user.lastName}`} />
+          {isOwnProfile ? (
+            <>
+              <button
+                type="button"
+                className="profile-avatar-edit"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={uploading}
+                aria-label="Change profile picture"
+              >
+                <Avatar className="profile-avatar" user={user} />
+                <span className="profile-avatar-edit-bar" aria-hidden="true">
+                  {uploading ? (
+                    <span className="profile-avatar-edit-text">Uploading...</span>
+                  ) : (
+                    <svg viewBox="0 0 24 24">
+                      <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zm17.71-10.21a1 1 0 000-1.41l-2.34-2.34a1 1 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z" />
+                    </svg>
+                  )}
+                </span>
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/gif,image/webp"
+                onChange={handleImageChange}
+                hidden
+              />
+              {uploadError && <p className="profile-avatar-error" role="alert">{uploadError}</p>}
+            </>
+          ) : (
+            <Avatar className="profile-avatar" user={user} />
+          )}
         </div>
 
         <div className="profile-content">
           <div className="profile-header-row">
             <h1>{user.firstName} {user.lastName}</h1>
-            <div className="profile-score">
-              <span>★</span>
-              <strong>{averageRating ? averageRating.toFixed(1) : "5.0"}</strong>
-            </div>
+            {hasListings && (
+              <div className="profile-score">
+                <span>★</span>
+                <strong>{user.rating ? user.rating.toFixed(1) : "New"}</strong>
+              </div>
+            )}
           </div>
 
-          <p className="profile-city">{user.city || "Remote host"}</p>
-          <p className="profile-bio">{user.bio || "This host is new to StayFinder."}</p>
-
+          <EditableText
+            className="profile-city"
+            label="Location"
+            value={user.city}
+            fallback="Unknown"
+            canEdit={isOwnProfile}
+            maxLength={MAX_CITY_LENGTH}
+            onSave={(city) => saveProfileField("city", city)}
+          />
+          <EditableText
+            className="profile-bio"
+            label="Bio"
+            value={user.bio}
+            fallback="This host is new to StayFinder."
+            canEdit={isOwnProfile}
+            multiline
+            maxLength={MAX_BIO_LENGTH}
+            onSave={(bio) => saveProfileField("bio", bio)}
+          />
         </div>
       </section>
 
@@ -70,7 +141,11 @@ function Profile({ user: fallbackUser }) {
           <h2>{user.firstName}'s listings</h2>
         </div>
 
-        <ListingGrid listings={user.listings || []} showAmenities={false} className="profile-listings-grid" />
+        {hasListings ? (
+          <ListingGrid listings={user.listings} showAmenities={false} className="profile-listings-grid" />
+        ) : (
+          <p className="profile-listings-empty">This user has not created any listings.</p>
+        )}
       </section>
     </main>
   );

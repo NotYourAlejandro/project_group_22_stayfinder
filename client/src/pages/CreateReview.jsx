@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
 
 function CreateReview() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const { user, loading: authLoading } = useAuth();
 
   const [listing, setListing] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -86,7 +89,6 @@ function CreateReview() {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          authorId: 1,
           rating: Number(formData.rating),
           hostRating: Number(formData.hostRating),
 
@@ -135,6 +137,14 @@ function CreateReview() {
 
   if (loading) {
     return <main className="listing-message">Loading listing...</main>;
+  }
+
+  if (authLoading) {
+    return <main className="listing-message">Checking your sign-in...</main>;
+  }
+
+  if (!user) {
+    return <Navigate to="/signin" replace state={{ from: location.pathname }} />;
   }
 
   if (error && !listing) {

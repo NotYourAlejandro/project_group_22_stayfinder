@@ -1,10 +1,19 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+
+// Where to go after signing in/up: the page that sent the user here, if it is
+// an in-app path, otherwise home.
+function getRedirectPath(location) {
+  const from = location.state?.from;
+  return typeof from === "string" && from.startsWith("/") && !from.startsWith("//") ? from : "/";
+}
 
 function SignIn() {
   const { signIn } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const redirectPath = getRedirectPath(location);
 
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
@@ -18,7 +27,7 @@ function SignIn() {
 
     try {
       await signIn(name, password);
-      navigate("/");
+      navigate(redirectPath, { replace: true });
     } catch (error) {
       setError(error.message);
     } finally {
@@ -35,10 +44,11 @@ function SignIn() {
 
         <form onSubmit={handleSubmit} className="auth-form">
           <div className="form-group">
-            <label htmlFor="name">Username:</label>
+            <label htmlFor="name">Username or Email:</label>
             <input
               type="text"
               id="name"
+              autoComplete="username"
               value={name}
               onChange={(event) => setName(event.target.value)}
               required
@@ -50,6 +60,7 @@ function SignIn() {
             <input
               type="password"
               id="password"
+              autoComplete="current-password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               required
@@ -63,7 +74,7 @@ function SignIn() {
 
         <p>
           Don't have an account?{" "}
-          <Link className="my-link" to="/signup">
+          <Link className="my-link" to="/signup" state={{ from: redirectPath }}>
             Sign up
           </Link>
         </p>

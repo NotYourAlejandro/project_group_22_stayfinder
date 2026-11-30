@@ -1,0 +1,64 @@
+erDiagram
+    users ||--o{ listings : "authors"
+    users ||--o{ reviews : "writes"
+    listings ||--o{ listing_images : "has"
+    listings ||--o{ listing_amenities : "offers"
+    listings ||--o{ reviews : "receives"
+    reviews ||--o{ review_amenity_ratings : "rates"
+
+    users {
+        integer id PK "identity"
+        varchar username UK "NOT NULL, max 32, ^[A-Za-z0-9_-]{3,32}$"
+        text email UK
+        text password_hash "NOT NULL"
+        text first_name "NOT NULL"
+        text last_name "NOT NULL, default ''"
+        text profile_image
+        text bio
+        text city "default 'Unknown'"
+        timestamptz created_at "NOT NULL, default now()"
+    }
+
+    listings {
+        integer id PK "identity"
+        integer author_id FK "NOT NULL, -> users.id, ON DELETE CASCADE"
+        text name "NOT NULL"
+        text description "NOT NULL"
+        numeric price "NOT NULL, numeric(10 2), > 0"
+        text location "NOT NULL"
+        text phone_number "NOT NULL, default ''"
+        property_type property_type "NOT NULL, apartment | house | villa"
+        integer property_size "NOT NULL, > 0"
+        integer bed_count "NOT NULL, >= 0"
+        integer bath_count "NOT NULL, >= 0"
+        timestamptz created_at "NOT NULL, default now()"
+    }
+
+    listing_images {
+        integer id PK "identity"
+        integer listing_id FK "NOT NULL, -> listings.id, ON DELETE CASCADE"
+        text url "NOT NULL, unique per listing"
+        integer position "NOT NULL, default 0, >= 0"
+    }
+
+    listing_amenities {
+        integer listing_id PK, FK "-> listings.id, ON DELETE CASCADE"
+        amenity_type amenity PK "enum amenity_type"
+    }
+
+    reviews {
+        integer id PK "identity"
+        integer listing_id FK "NOT NULL, -> listings.id, ON DELETE CASCADE"
+        integer author_id FK "NOT NULL, -> users.id, ON DELETE CASCADE"
+        integer rating "NOT NULL, 1-5"
+        integer host_rating "NOT NULL, 1-5"
+        text title "NOT NULL"
+        text content "NOT NULL"
+        timestamptz created_at "NOT NULL, default now()"
+    }
+
+    review_amenity_ratings {
+        integer review_id PK, FK "-> reviews.id, ON DELETE CASCADE"
+        amenity_type amenity PK "enum amenity_type"
+        integer rating "NOT NULL, 1-5"
+    }
