@@ -1,63 +1,63 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import Avatar from "./Avatar.jsx";
+import FilterMenu from "./FilterMenu.jsx";
+import SortMenu from "./SortMenu.jsx";
+import useDismiss from "../hooks/useDismiss";
+import { buildFilterQuery, countActiveFilters, parseFilters } from "../utils/listingFilters";
 
 const logo = "/logo.png";
 
 function Header({ showSearchBar, user, onLogout }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [openSearchMenu, setOpenSearchMenu] = useState(null); // "sort" | "filter" | null
   const [query, setQuery] = useState("");
   const [logoutError, setLogoutError] = useState("");
   const navigate = useNavigate();
   const location = useLocation();
   const profileMenuRef = useRef(null);
+  const searchAreaRef = useRef(null);
+  const lastHomeSearchRef = useRef("");
 
-  // Close the profile menu on any click/tap outside it, on Escape, or on navigation.
-  useEffect(() => {
-    if (!menuOpen) return undefined;
+  const isHome = location.pathname === "/";
+  if (isHome) lastHomeSearchRef.current = location.search;
+  // Off the home page, keep showing the filters the user last applied there.
+  const homeSearch = isHome ? location.search : lastHomeSearchRef.current;
+  const filters = useMemo(() => parseFilters(homeSearch), [homeSearch]);
+  const activeFilterCount = countActiveFilters(filters);
 
-    const handlePointerDown = (event) => {
-      if (!profileMenuRef.current?.contains(event.target)) {
-        setMenuOpen(false);
-      }
-    };
-    const handleKeyDown = (event) => {
-      if (event.key === "Escape") setMenuOpen(false);
-    };
-
-    document.addEventListener("pointerdown", handlePointerDown);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", handlePointerDown);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [menuOpen]);
+  const closeProfileMenu = useCallback(() => setMenuOpen(false), []);
+  const closeSearchMenu = useCallback(() => setOpenSearchMenu(null), []);
+  useDismiss(profileMenuRef, menuOpen, closeProfileMenu);
+  useDismiss(searchAreaRef, Boolean(openSearchMenu), closeSearchMenu);
 
   useEffect(() => {
     setMenuOpen(false);
   }, [location.pathname]);
 
   useEffect(() => {
-    setQuery(new URLSearchParams(location.search).get("search") || "");
-  }, [location.search]);
+    setQuery(filters.search);
+  }, [filters.search]);
+
+  // Show the home page with the given search/filter state. While already on
+  // the home page, replace the history entry so typing doesn't spam history.
+  const showResults = (nextFilters) => {
+    navigate(`/${buildFilterQuery(nextFilters)}`, { replace: isHome });
+  };
 
   const handleSubmit = (event) => {
     event.preventDefault();
-    const trimmedQuery = query.trim();
-    navigate(trimmedQuery ? `/?search=${encodeURIComponent(trimmedQuery)}` : "/");
+    showResults({ ...filters, search: query });
   };
 
   const handleQueryChange = (event) => {
     const nextQuery = event.target.value;
     setQuery(nextQuery);
+    if (isHome) showResults({ ...filters, search: nextQuery });
+  };
 
-    if (location.pathname === "/") {
-      const trimmedQuery = nextQuery.trim();
-      navigate(
-        trimmedQuery ? `/?search=${encodeURIComponent(trimmedQuery)}` : "/",
-        { replace: true },
-      );
-    }
+  const toggleSearchMenu = (menu) => {
+    setOpenSearchMenu((current) => (current === menu ? null : menu));
   };
 
   const handleLogout = async () => {
@@ -79,21 +79,55 @@ function Header({ showSearchBar, user, onLogout }) {
       </Link>
 
       {showSearchBar && (
-        <form className="header-search" onSubmit={handleSubmit}>
-          <input
-            type="text"
-            value={query}
-            onChange={handleQueryChange}
-            placeholder="Search listings..."
-            aria-label="Search listings"
-          />
+        <div className="header-search-area" ref={searchAreaRef}>
+          <form className="header-search" onSubmit={handleSubmit}>
+            <input
+              type="text"
+              value={query}
+              onChange={handleQueryChange}
+              placeholder="Search listings..."
+              aria-label="Search listings"
+            />
 
-          <button type="submit" aria-label="Search">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M10.5 3a7.5 7.5 0 015.88 12.8l4.4 4.39a1 1 0 01-1.42 1.42l-4.39-4.4A7.5 7.5 0 1110.5 3zm0 2a5.5 5.5 0 100 11 5.5 5.5 0 000-11z" />
-            </svg>
-          </button>
-        </form>
+            <button
+              type="button"
+              className={`header-search-tool${openSearchMenu === "sort" ? " is-open" : ""}`}
+              aria-label="Sort listings"
+              aria-expanded={openSearchMenu === "sort"}
+              onClick={() => toggleSearchMenu("sort")}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M7 3l-4 4h3v13h2V7h3L7 3zm10 18l4-4h-3V4h-2v13h-3l4 4z" />
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              className={`header-search-tool${openSearchMenu === "filter" ? " is-open" : ""}`}
+              aria-label={activeFilterCount ? `Filter listings (${activeFilterCount} active)` : "Filter listings"}
+              aria-expanded={openSearchMenu === "filter"}
+              onClick={() => toggleSearchMenu("filter")}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 4a1 1 0 011-1h16a1 1 0 01.8 1.6L14 12.67V19a1 1 0 01-.55.9l-3 1.5A1 1 0 019 20.5v-7.83L3.2 4.6A1 1 0 013 4z" />
+              </svg>
+              {activeFilterCount > 0 && (
+                <span className="header-filter-badge" aria-hidden="true">{activeFilterCount}</span>
+              )}
+            </button>
+
+            <button type="submit" aria-label="Search">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M10.5 3a7.5 7.5 0 015.88 12.8l4.4 4.39a1 1 0 01-1.42 1.42l-4.39-4.4A7.5 7.5 0 1110.5 3zm0 2a5.5 5.5 0 100 11 5.5 5.5 0 000-11z" />
+              </svg>
+            </button>
+          </form>
+
+          {openSearchMenu === "sort" && <SortMenu />}
+          {openSearchMenu === "filter" && (
+            <FilterMenu filters={filters} onChange={(nextFilters) => showResults({ ...nextFilters, search: query })} />
+          )}
+        </div>
       )}
 
       {user ? (

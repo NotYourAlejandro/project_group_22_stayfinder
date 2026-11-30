@@ -1,6 +1,19 @@
 import { Link } from "react-router-dom";
 
-function ListingGrid({ listings = [], showAmenities = true, className = "" }) {
+const MAX_CARD_AMENITIES = 3;
+
+// Amenities to show on a card: ones matching the active filter come first so a
+// filtered result always shows why it matched.
+function cardAmenities(amenities = [], highlighted = []) {
+  const sorted = [
+    ...amenities.filter((amenity) => highlighted.includes(amenity)),
+    ...amenities.filter((amenity) => !highlighted.includes(amenity)),
+  ];
+  const shown = sorted.slice(0, Math.max(MAX_CARD_AMENITIES, highlighted.length));
+  return { shown, hiddenCount: sorted.length - shown.length };
+}
+
+function ListingGrid({ listings = [], showAmenities = true, highlightedAmenities = [], className = "" }) {
   return (
     <div className={`listings-grid ${className}`.trim()}>
       {listings.map((listing) => (
@@ -26,9 +39,26 @@ function ListingGrid({ listings = [], showAmenities = true, className = "" }) {
 
             {showAmenities && (
               <div className="listing-amenities">
-                {(listing.amenities || []).slice(0, 3).map((amenity) => (
-                  <span key={`${listing.id}-${amenity}`}>{amenity}</span>
-                ))}
+                {(() => {
+                  const { shown, hiddenCount } = cardAmenities(listing.amenities, highlightedAmenities);
+                  return (
+                    <>
+                      {shown.map((amenity) => (
+                        <span
+                          key={`${listing.id}-${amenity}`}
+                          className={highlightedAmenities.includes(amenity) ? "is-highlighted" : undefined}
+                        >
+                          {amenity}
+                        </span>
+                      ))}
+                      {hiddenCount > 0 && (
+                        <span className="listing-amenities-more" title={`${hiddenCount} more`}>
+                          +{hiddenCount}
+                        </span>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
             )}
           </div>

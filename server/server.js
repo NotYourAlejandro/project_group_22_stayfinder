@@ -389,6 +389,16 @@ app.post("/api/auth/logout", (req, res, next) => {
   });
 });
 
+// Bounds for the price filter (rounded out to the nearest $10) and the amenity choices.
+app.get("/api/listing-filters", async (req, res) => {
+  const { rows } = await database.query(
+    "SELECT min(price)::float AS min, max(price)::float AS max FROM listings",
+  );
+  const minPrice = Math.floor((rows[0].min ?? 0) / 10) * 10;
+  const maxPrice = Math.max(Math.ceil((rows[0].max ?? 0) / 10) * 10, minPrice + 10);
+  res.json({ minPrice, maxPrice, amenities: amenityOptions });
+});
+
 app.get("/api/listings", async (req, res) => {
   res.json(await loadListings());
 });
