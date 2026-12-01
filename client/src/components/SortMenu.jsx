@@ -1,12 +1,22 @@
-// Placeholder sort dropdown. Add sort options here (e.g. price, rating) and
-// store the choice in the URL alongside the filters in utils/listingFilters.js.
-function SortMenu() {
+import { SORT_OPTIONS } from "../utils/listingFilters";
+
+function SortMenu({ filters, onChange }) {
   return (
     <div className="header-dropdown sort-menu" role="dialog" aria-label="Sort listings">
       <div className="header-dropdown-heading">
         <h2>Sort by</h2>
       </div>
-      <p className="sort-menu-placeholder">Sorting options are coming soon.</p>
+      <select
+        id="listing-sort"
+        className="sort-menu-select"
+        aria-label="Sort listings"
+        value={filters.sort}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        {SORT_OPTIONS.map(({ value, label }) => (
+          <option value={value} key={value}>{label}</option>
+        ))}
+      </select>
     </div>
   );
 }
