@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import PriceRangeSlider from "./PriceRangeSlider.jsx";
+import RangeSlider from "./RangeSlider.jsx";
 
-// Price bounds and amenity list rarely change, so fetch them once per page load.
+// Filter bounds and amenity list rarely change, so fetch them once per page load.
 let filterOptionsRequest = null;
 function loadFilterOptions() {
   if (!filterOptionsRequest) {
@@ -14,6 +14,12 @@ function loadFilterOptions() {
     });
   }
   return filterOptionsRequest;
+}
+
+function getRangeValues(min, max, selectedMin, selectedMax) {
+  const low = Math.max(min, Math.min(selectedMin ?? min, max));
+  const high = Math.max(low, Math.min(selectedMax ?? max, max));
+  return [low, high];
 }
 
 function FilterMenu({ filters, onChange }) {
@@ -49,8 +55,20 @@ function FilterMenu({ filters, onChange }) {
     });
   };
 
+  const handleIntegerRangeChange = (field, [low, high], min, max) => {
+    update({
+      [`min${field}`]: low <= min ? null : low,
+      [`max${field}`]: high >= max ? null : high,
+    });
+  };
+
   const hasFilters = Boolean(
-    filters.location.trim() || filters.minPrice != null || filters.maxPrice != null || filters.amenities.length,
+    filters.location.trim() ||
+    filters.minPrice != null || filters.maxPrice != null ||
+    filters.minSize != null || filters.maxSize != null ||
+    filters.minBeds != null || filters.maxBeds != null ||
+    filters.minBaths != null || filters.maxBaths != null ||
+    filters.amenities.length,
   );
 
   return (
@@ -61,7 +79,18 @@ function FilterMenu({ filters, onChange }) {
           <button
             type="button"
             className="filter-clear"
-            onClick={() => update({ location: "", minPrice: null, maxPrice: null, amenities: [] })}
+            onClick={() => update({
+              location: "",
+              minPrice: null,
+              maxPrice: null,
+              minSize: null,
+              maxSize: null,
+              minBeds: null,
+              maxBeds: null,
+              minBaths: null,
+              maxBaths: null,
+              amenities: [],
+            })}
           >
             Clear all
           </button>
@@ -87,14 +116,53 @@ function FilterMenu({ filters, onChange }) {
         <>
           <section className="filter-section">
             <h3 className="filter-section-title">Price per night</h3>
-            <PriceRangeSlider
+            <RangeSlider
               min={options.minPrice}
               max={options.maxPrice}
-              value={[
-                Math.max(options.minPrice, Math.min(filters.minPrice ?? options.minPrice, options.maxPrice)),
-                Math.min(options.maxPrice, Math.max(filters.maxPrice ?? options.maxPrice, options.minPrice)),
-              ]}
+              value={getRangeValues(options.minPrice, options.maxPrice, filters.minPrice, filters.maxPrice)}
               onChange={handlePriceChange}
+              minimumLabel="Minimum price"
+              maximumLabel="Maximum price"
+              formatValue={(value) => `$${Number(value).toLocaleString()}`}
+            />
+          </section>
+
+          <section className="filter-section">
+            <h3 className="filter-section-title">Property size (sq ft)</h3>
+            <RangeSlider
+              min={options.minSize}
+              max={options.maxSize}
+              value={getRangeValues(options.minSize, options.maxSize, filters.minSize, filters.maxSize)}
+              onChange={(value) => handleIntegerRangeChange("Size", value, options.minSize, options.maxSize)}
+              minimumLabel="Minimum property size"
+              maximumLabel="Maximum property size"
+              formatValue={(value) => `${Number(value).toLocaleString()} sq ft`}
+            />
+          </section>
+
+          <section className="filter-section">
+            <h3 className="filter-section-title">Bedrooms</h3>
+            <RangeSlider
+              min={options.minBeds}
+              max={options.maxBeds}
+              value={getRangeValues(options.minBeds, options.maxBeds, filters.minBeds, filters.maxBeds)}
+              onChange={(value) => handleIntegerRangeChange("Beds", value, options.minBeds, options.maxBeds)}
+              minimumLabel="Minimum bedrooms"
+              maximumLabel="Maximum bedrooms"
+              formatValue={(value) => `${value} ${value === 1 ? "bedroom" : "bedrooms"}`}
+            />
+          </section>
+
+          <section className="filter-section">
+            <h3 className="filter-section-title">Bathrooms</h3>
+            <RangeSlider
+              min={options.minBaths}
+              max={options.maxBaths}
+              value={getRangeValues(options.minBaths, options.maxBaths, filters.minBaths, filters.maxBaths)}
+              onChange={(value) => handleIntegerRangeChange("Baths", value, options.minBaths, options.maxBaths)}
+              minimumLabel="Minimum bathrooms"
+              maximumLabel="Maximum bathrooms"
+              formatValue={(value) => `${value} ${value === 1 ? "bathroom" : "bathrooms"}`}
             />
           </section>
 

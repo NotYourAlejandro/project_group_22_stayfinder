@@ -7,6 +7,7 @@ const LocalStrategy = require("passport-local").Strategy;
 const bcrypt = require("bcryptjs");
 const crypto = require("crypto");
 const fs = require("fs/promises");
+const multer = require("multer");
 const path = require("path");
 const session = require("express-session");
 const connectPgSimple = require("connect-pg-simple");
@@ -34,6 +35,30 @@ const amenityOptions = [
 const propertyTypes = ["apartment", "house", "villa"];
 const uploadsDir = path.join(__dirname, "uploads");
 const maxProfileImageBytes = 5 * 1024 * 1024;
+const maxListingImageBytes = 5 * 1024 * 1024;
+const maxListingImageCount = 5;
+const listingImageUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: maxListingImageBytes,
+    files: maxListingImageCount,
+  },
+});
+
+function receiveListingImages(req, res, next) {
+  listingImageUpload.array("imageFiles", maxListingImageCount)(req, res, (error) => {
+    if (!error) return next();
+    if (error instanceof multer.MulterError) {
+      const tooLarge = error.code === "LIMIT_FILE_SIZE";
+      return res.status(tooLarge ? 413 : 400).json({
+        error: tooLarge
+          ? "Each listing image must be 5 MB or smaller."
+          : "Choose no more than 5 images.",
+      });
+    }
+    return next(error);
+  });
+}
 
 app.use(express.json());
 app.use(
@@ -108,12 +133,31 @@ function calculateAverage(ratings) {
   return Number((total / ratings.length).toFixed(1));
 }
 
+function findNextAvailableDate(today, bookingRanges) {
+  let nextAvailableDate = today;
+  for (const range of bookingRanges) {
+    if (range.checkOut <= nextAvailableDate) continue;
+    if (range.checkIn > nextAvailableDate) return nextAvailableDate;
+    nextAvailableDate = range.checkOut;
+  }
+  return nextAvailableDate;
+}
+
 async function loadListings() {
   const { rows } = await database.query(`
     SELECT l.id, l.author_id AS "authorId", l.name, l.description,
            l.price::float AS price, l.location, l.phone_number,
            l.property_type AS "propertyType", l.property_size AS "propertySize",
            l.bed_count AS "bedCount", l.bath_count AS "bathCount",
+           to_char(CURRENT_DATE, 'YYYY-MM-DD') AS "__today",
+           COALESCE((
+             SELECT json_agg(json_build_object(
+               'checkIn', to_char(b.check_in, 'YYYY-MM-DD'),
+               'checkOut', to_char(b.check_out, 'YYYY-MM-DD')
+             ) ORDER BY b.check_in)
+             FROM bookings b
+             WHERE b.listing_id = l.id AND b.check_out > CURRENT_DATE
+           ), '[]'::json) AS "__bookingRanges",
            COALESCE((
              SELECT json_agg(i.url ORDER BY i.position)
              FROM listing_images i WHERE i.listing_id = l.id
@@ -147,7 +191,10 @@ async function loadListings() {
     FROM listings l
     ORDER BY l.id
   `);
-  return rows;
+  return rows.map(({ __today, __bookingRanges, ...listing }) => ({
+    ...listing,
+    nextAvailableDate: findNextAvailableDate(__today, __bookingRanges),
+  }));
 }
 
 function calculateRatingSummary(listing, listings) {
@@ -186,15 +233,25 @@ function serializeUser(user, listings) {
     profileImage: user.profile_image,
     bio: user.bio,
     city: user.city,
-    listings: userListings.map((listing) => ({
-      id: listing.id,
-      name: listing.name,
-      price: listing.price,
-      location: listing.location,
-      description: listing.description,
-      images: listing.images || [],
-      amenities: listing.amenities || [],
-    })),
+    listings: userListings.map((listing) => {
+      const listingReviews = listing.reviews || [];
+      return {
+        id: listing.id,
+        name: listing.name,
+        price: listing.price,
+        location: listing.location,
+        propertySize: listing.propertySize,
+        bedCount: listing.bedCount,
+        bathCount: listing.bathCount,
+        description: listing.description,
+        images: listing.images || [],
+        amenities: listing.amenities || [],
+        ratingSummary: {
+          propertyRating: calculateAverage(listingReviews.map((review) => review.rating)),
+          reviewCount: listingReviews.length,
+        },
+      };
+    }),
     rating: calculateAverage(ratings) ?? 0,
   };
 }
@@ -202,6 +259,14 @@ function serializeUser(user, listings) {
 function requireAuthentication(req, res, next) {
   if (req.isAuthenticated()) return next();
   return res.status(401).json({ error: "Please sign in to continue." });
+}
+
+function isValidDateOnly(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value) || Number(value.slice(0, 4)) < 1) {
+    return false;
+  }
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
 // Gravatar serves the user's avatar if the email has one; otherwise d=initials
@@ -389,25 +454,54 @@ app.post("/api/auth/logout", (req, res, next) => {
   });
 });
 
-// Bounds for the price filter (rounded out to the nearest $10) and the amenity choices.
+// Bounds for listing filters and the available amenity choices.
 app.get("/api/listing-filters", async (req, res) => {
-  const { rows } = await database.query(
-    "SELECT min(price)::float AS min, max(price)::float AS max FROM listings",
-  );
+  const { rows } = await database.query(`
+    SELECT min(price)::float AS min, max(price)::float AS max,
+           min(property_size) AS "minSize", max(property_size) AS "maxSize",
+           min(bed_count) AS "minBeds", max(bed_count) AS "maxBeds",
+           min(bath_count) AS "minBaths", max(bath_count) AS "maxBaths"
+    FROM listings
+  `);
   const minPrice = Math.floor((rows[0].min ?? 0) / 10) * 10;
   const maxPrice = Math.max(Math.ceil((rows[0].max ?? 0) / 10) * 10, minPrice + 10);
-  res.json({ minPrice, maxPrice, amenities: amenityOptions });
+  res.json({
+    minPrice,
+    maxPrice,
+    minSize: rows[0].minSize ?? 1,
+    maxSize: rows[0].maxSize ?? 1,
+    minBeds: rows[0].minBeds ?? 0,
+    maxBeds: rows[0].maxBeds ?? 0,
+    minBaths: rows[0].minBaths ?? 0,
+    maxBaths: rows[0].maxBaths ?? 0,
+    amenities: amenityOptions,
+  });
 });
 
 app.get("/api/listings", async (req, res) => {
   res.json(await loadListings());
 });
 
-app.post("/api/listings", requireAuthentication, async (req, res) => {
-  const {
+app.post("/api/listings", requireAuthentication, receiveListingImages, async (req, res) => {
+  let {
     name, description, price, images, amenities, location, phone_number,
     propertyType = "apartment", propertySize, bedCount, bathCount,
   } = req.body;
+
+  if (typeof amenities === "string") {
+    try {
+      amenities = JSON.parse(amenities);
+    } catch (error) {
+      return res.status(400).json({ error: "Amenities must be a valid list." });
+    }
+  }
+  if (typeof images === "string") {
+    try {
+      images = JSON.parse(images);
+    } catch (error) {
+      return res.status(400).json({ error: "Images must be a valid list." });
+    }
+  }
 
   if (
     typeof name !== "string" || !name.trim() ||
@@ -428,9 +522,31 @@ app.post("/api/listings", requireAuthentication, async (req, res) => {
     return res.status(400).json({ error: "One or more amenities are not supported." });
   }
 
+  const uploadedFiles = req.files || [];
+  const extensions = uploadedFiles.map((file) => detectImageExtension(file.buffer));
+  if (extensions.some((extension) => !extension)) {
+    return res.status(415).json({ error: "Listing images must be PNG, JPEG, GIF, or WebP files." });
+  }
+
   const client = await database.connect();
+  const savedImagePaths = [];
+  let transactionStarted = false;
+  let committed = false;
   try {
+    const uploadedImageUrls = [];
+    if (uploadedFiles.length > 0) {
+      await fs.mkdir(uploadsDir, { recursive: true });
+      for (const [index, file] of uploadedFiles.entries()) {
+        const filename = `${req.user.id}-${crypto.randomBytes(16).toString("hex")}.${extensions[index]}`;
+        const imagePath = path.join(uploadsDir, filename);
+        await fs.writeFile(imagePath, file.buffer, { flag: "wx" });
+        savedImagePaths.push(imagePath);
+        uploadedImageUrls.push(`/uploads/${filename}`);
+      }
+    }
+
     await client.query("BEGIN");
+    transactionStarted = true;
     const result = await client.query(
       `INSERT INTO listings
          (author_id, name, description, price, location, phone_number,
@@ -443,7 +559,7 @@ app.post("/api/listings", requireAuthentication, async (req, res) => {
       ],
     );
     const listingId = result.rows[0].id;
-    for (const [position, image] of (images || []).entries()) {
+    for (const [position, image] of [...(images || []), ...uploadedImageUrls].entries()) {
       await client.query(
         "INSERT INTO listing_images (listing_id, url, position) VALUES ($1, $2, $3)",
         [listingId, image, position],
@@ -456,14 +572,50 @@ app.post("/api/listings", requireAuthentication, async (req, res) => {
       );
     }
     await client.query("COMMIT");
+    transactionStarted = false;
+    committed = true;
     const listing = (await loadListings()).find((item) => item.id === listingId);
     return res.status(201).json({ message: "Listing created successfully.", listing });
   } catch (error) {
-    await client.query("ROLLBACK");
+    if (transactionStarted) {
+      try {
+        await client.query("ROLLBACK");
+      } catch (rollbackError) {
+        console.error("Unable to roll back listing creation:", rollbackError);
+      }
+    }
+    if (!committed) {
+      for (const imagePath of savedImagePaths) {
+        try {
+          await fs.unlink(imagePath);
+        } catch (cleanupError) {
+          if (cleanupError.code !== "ENOENT") {
+            console.error("Unable to remove an unclaimed listing image:", cleanupError);
+          }
+        }
+      }
+    }
     throw error;
   } finally {
     client.release();
   }
+});
+
+app.delete("/api/listings/:id", requireAuthentication, async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ error: "Invalid listing ID." });
+  }
+
+  const result = await database.query(
+    "DELETE FROM listings WHERE id = $1 AND author_id = $2 RETURNING id",
+    [id, req.user.id],
+  );
+  if (!result.rowCount) {
+    return res.status(404).json({ error: "Listing not found." });
+  }
+
+  return res.json({ message: "Listing deleted successfully." });
 });
 
 app.get("/api/listings/:id", async (req, res) => {
@@ -479,15 +631,26 @@ app.get("/api/listings/:id", async (req, res) => {
     return res.status(404).json({ error: "Listing not found." });
   }
 
-  const { rows } = await database.query(
-    `SELECT id, first_name, last_name, profile_image
-     FROM users WHERE id = $1`,
-    [listing.authorId],
-  );
-  const owner = rows[0];
+  const [ownerResult, unavailableDatesResult] = await Promise.all([
+    database.query(
+      `SELECT id, first_name, last_name, profile_image
+       FROM users WHERE id = $1`,
+      [listing.authorId],
+    ),
+    database.query(
+      `SELECT to_char(check_in, 'YYYY-MM-DD') AS "checkIn",
+              to_char(check_out, 'YYYY-MM-DD') AS "checkOut"
+       FROM bookings
+       WHERE listing_id = $1 AND check_out > CURRENT_DATE
+       ORDER BY check_in`,
+      [id],
+    ),
+  ]);
+  const owner = ownerResult.rows[0];
 
   res.json({
     ...listing,
+    unavailableDates: unavailableDatesResult.rows,
     owner: owner
       ? {
           id: owner.id,
@@ -498,6 +661,84 @@ app.get("/api/listings/:id", async (req, res) => {
       : null,
     ratingSummary: calculateRatingSummary(listing, listings),
   });
+});
+
+app.post("/api/listings/:id/bookings", requireAuthentication, async (req, res) => {
+  const listingId = Number(req.params.id);
+  const { checkIn, checkOut } = req.body;
+
+  if (!Number.isInteger(listingId) || listingId <= 0) {
+    return res.status(400).json({ error: "Invalid listing ID." });
+  }
+  if (
+    !isValidDateOnly(checkIn) ||
+    !isValidDateOnly(checkOut) ||
+    checkOut <= checkIn
+  ) {
+    return res.status(400).json({ error: "Choose valid check-in and check-out dates." });
+  }
+
+  const client = await database.connect();
+  try {
+    await client.query("BEGIN");
+    const listingResult = await client.query(
+      `SELECT author_id, price::float AS "pricePerNight"
+       FROM listings WHERE id = $1 FOR UPDATE`,
+      [listingId],
+    );
+    const listing = listingResult.rows[0];
+    if (!listing) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ error: "Listing not found." });
+    }
+    if (listing.author_id === req.user.id) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ error: "You cannot book your own listing." });
+    }
+
+    const dateValidation = await client.query(
+      "SELECT $1::date < CURRENT_DATE AS check_in_is_past",
+      [checkIn],
+    );
+    if (dateValidation.rows[0].check_in_is_past) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ error: "Check-in must be today or a future date." });
+    }
+
+    const conflict = await client.query(
+      `SELECT id FROM bookings
+       WHERE listing_id = $1
+         AND check_in < $3::date
+         AND check_out > $2::date
+       LIMIT 1`,
+      [listingId, checkIn, checkOut],
+    );
+    if (conflict.rowCount) {
+      await client.query("ROLLBACK");
+      return res.status(409).json({ error: "Those dates are unavailable. Choose a different stay." });
+    }
+
+    const bookingResult = await client.query(
+      `INSERT INTO bookings (listing_id, guest_id, check_in, check_out, price_per_night)
+       VALUES ($1, $2, $3::date, $4::date, $5)
+       RETURNING id,
+                 to_char(check_in, 'YYYY-MM-DD') AS "checkIn",
+                 to_char(check_out, 'YYYY-MM-DD') AS "checkOut",
+                 (check_out - check_in)::integer AS nights,
+                 price_per_night::float AS "pricePerNight"`,
+      [listingId, req.user.id, checkIn, checkOut, listing.pricePerNight],
+    );
+    await client.query("COMMIT");
+
+    const booking = bookingResult.rows[0];
+    booking.totalPrice = booking.nights * booking.pricePerNight;
+    return res.status(201).json({ message: "Stay booked successfully.", booking });
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 });
 
 app.get("/api/users", async (req, res) => {
@@ -626,7 +867,22 @@ app.use((error, req, res, next) => {
 });
 
 database.query("SELECT 1 FROM users LIMIT 0")
-  .then(() => {
+  .then(async () => {
+    await database.query(`
+      CREATE TABLE IF NOT EXISTS bookings (
+        id integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+        listing_id integer NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
+        guest_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        check_in date NOT NULL,
+        check_out date NOT NULL,
+        price_per_night numeric(10, 2) NOT NULL CHECK (price_per_night > 0),
+        created_at timestamptz NOT NULL DEFAULT now(),
+        CONSTRAINT booking_dates_ordered CHECK (check_out > check_in)
+      )
+    `);
+    await database.query(
+      "CREATE INDEX IF NOT EXISTS bookings_listing_dates_idx ON bookings (listing_id, check_in, check_out)",
+    );
     app.listen(port, () => {
       console.log(`Listening on port ${port}`);
     });

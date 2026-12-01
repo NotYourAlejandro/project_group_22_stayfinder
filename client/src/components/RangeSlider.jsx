@@ -2,29 +2,25 @@ import { useState } from "react";
 
 const THUMB_SIZE = 18;
 
-function formatPrice(value) {
-  return `$${Number(value).toLocaleString()}`;
-}
-
-// A price label above a slider thumb. Clicking it swaps in a number box for
-// typing an exact value; Enter or blur commits, Escape cancels.
-function PriceLabel({ value, onCommit, label, style }) {
+function RangeLabel({ value, onCommit, label, style, formatValue, step }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
 
   const commit = () => {
     setEditing(false);
     const number = Number(draft);
-    if (draft.trim() !== "" && Number.isFinite(number)) onCommit(Math.round(number));
+    if (draft.trim() !== "" && Number.isFinite(number)) {
+      onCommit(Number((Math.round(number / step) * step).toFixed(6)));
+    }
   };
 
   if (editing) {
     return (
       <input
-        className="price-label-input"
+        className="range-label-input"
         style={style}
         type="number"
-        inputMode="numeric"
+        step={step}
         aria-label={label}
         value={draft}
         autoFocus
@@ -36,7 +32,7 @@ function PriceLabel({ value, onCommit, label, style }) {
             event.preventDefault();
             commit();
           } else if (event.key === "Escape") {
-            event.stopPropagation(); // cancel the edit without closing the dropdown
+            event.stopPropagation();
             setEditing(false);
           }
         }}
@@ -47,21 +43,29 @@ function PriceLabel({ value, onCommit, label, style }) {
   return (
     <button
       type="button"
-      className="price-label"
+      className="range-label"
       style={style}
-      aria-label={`${label}: ${formatPrice(value)}. Click to type a value.`}
+      aria-label={`${label}: ${formatValue(value)}. Click to type a value.`}
       onClick={() => {
         setDraft(String(value));
         setEditing(true);
       }}
     >
-      {formatPrice(value)}
+      {formatValue(value)}
     </button>
   );
 }
 
-// Two-thumb range slider on a single track, with editable price labels above each thumb.
-function PriceRangeSlider({ min, max, value, onChange }) {
+function RangeSlider({
+  min,
+  max,
+  value,
+  onChange,
+  step = 1,
+  minimumLabel = "Minimum value",
+  maximumLabel = "Maximum value",
+  formatValue = (number) => Number(number).toLocaleString(),
+}) {
   const [low, high] = value;
   const span = Math.max(max - min, 1);
   const lowPct = ((low - min) / span) * 100;
@@ -70,12 +74,8 @@ function PriceRangeSlider({ min, max, value, onChange }) {
   const clamp = (number) => Math.min(max, Math.max(min, number));
   const setLow = (next) => onChange([Math.min(clamp(next), high), high]);
   const setHigh = (next) => onChange([low, Math.max(clamp(next), low)]);
-
-  // Horizontal position of a thumb's center, accounting for the thumb's width.
   const thumbCenter = (pct) => `calc(${pct}% + ${THUMB_SIZE / 2 - (pct * THUMB_SIZE) / 100}px)`;
 
-  // Labels follow their thumbs, shifting so they stay inside the track at the
-  // ends; when the thumbs get close they sit side by side around the midpoint.
   const close = highPct - lowPct < 22;
   const mid = Math.min(85, Math.max(15, (lowPct + highPct) / 2));
   const lowLabelStyle = close
@@ -86,43 +86,59 @@ function PriceRangeSlider({ min, max, value, onChange }) {
     : { left: thumbCenter(highPct), transform: `translateX(-${highPct}%)` };
 
   return (
-    <div className="price-range">
-      <div className="price-range-labels">
-        <PriceLabel value={low} label="Minimum price" onCommit={setLow} style={lowLabelStyle} />
-        <PriceLabel value={high} label="Maximum price" onCommit={setHigh} style={highLabelStyle} />
+    <div className="range-slider">
+      <div className="range-slider-labels">
+        <RangeLabel
+          value={low}
+          label={minimumLabel}
+          onCommit={setLow}
+          style={lowLabelStyle}
+          formatValue={formatValue}
+          step={step}
+        />
+        <RangeLabel
+          value={high}
+          label={maximumLabel}
+          onCommit={setHigh}
+          style={highLabelStyle}
+          formatValue={formatValue}
+          step={step}
+        />
       </div>
 
-      <div className="price-range-slider">
-        <div className="price-range-track" />
-        <div className="price-range-fill" style={{ left: thumbCenter(lowPct), right: `calc(100% - ${thumbCenter(highPct)})` }} />
+      <div className="range-slider-controls">
+        <div className="range-slider-track" />
+        <div
+          className="range-slider-fill"
+          style={{ left: thumbCenter(lowPct), right: `calc(100% - ${thumbCenter(highPct)})` }}
+        />
         <input
           type="range"
-          aria-label="Minimum price"
+          aria-label={minimumLabel}
           min={min}
           max={max}
-          step={1}
+          step={step}
           value={low}
           onChange={(event) => setLow(Number(event.target.value))}
-          // Keep the low thumb reachable when both thumbs are pushed to the top end.
           style={{ zIndex: lowPct > 50 ? 4 : 3 }}
         />
         <input
           type="range"
-          aria-label="Maximum price"
+          aria-label={maximumLabel}
           min={min}
           max={max}
-          step={1}
+          step={step}
           value={high}
           onChange={(event) => setHigh(Number(event.target.value))}
         />
       </div>
 
-      <div className="price-range-bounds">
-        <span>{formatPrice(min)}</span>
-        <span>{formatPrice(max)}</span>
+      <div className="range-slider-bounds">
+        <span>{formatValue(min)}</span>
+        <span>{formatValue(max)}</span>
       </div>
     </div>
   );
 }
 
-export default PriceRangeSlider;
+export default RangeSlider;

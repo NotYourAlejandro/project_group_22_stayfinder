@@ -16,6 +16,8 @@ function Profile({ user: fallbackUser }) {
   const fileInputRef = useRef(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState("");
+  const [deletingListingId, setDeletingListingId] = useState(null);
+  const [listingDeleteError, setListingDeleteError] = useState("");
 
   useEffect(() => {
     const targetId = id ? Number(id) : fallbackUser?.id || 1;
@@ -52,6 +54,32 @@ function Profile({ user: fallbackUser }) {
   const saveProfileField = async (field, value) => {
     const updated = await updateProfile({ [field]: value });
     setUser((current) => ({ ...current, [field]: updated[field] }));
+  };
+
+  const deleteListing = async (listing) => {
+    if (!window.confirm(`Delete "${listing.name}"? This cannot be undone.`)) return;
+
+    setListingDeleteError("");
+    setDeletingListingId(listing.id);
+    try {
+      const response = await fetch(`/api/listings/${listing.id}`, {
+        method: "DELETE",
+        credentials: "same-origin",
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.error || "Unable to delete listing.");
+      }
+
+      setUser((current) => ({
+        ...current,
+        listings: current.listings.filter((item) => item.id !== listing.id),
+      }));
+    } catch (error) {
+      setListingDeleteError(error.message);
+    } finally {
+      setDeletingListingId(null);
+    }
   };
 
   if (loading) {
@@ -141,8 +169,16 @@ function Profile({ user: fallbackUser }) {
           <h2>{user.firstName}'s listings</h2>
         </div>
 
+        {listingDeleteError && <p className="profile-listing-error" role="alert">{listingDeleteError}</p>}
+
         {hasListings ? (
-          <ListingGrid listings={user.listings} showAmenities={false} className="profile-listings-grid" />
+          <ListingGrid
+            listings={user.listings}
+            showAmenities={false}
+            className="profile-listings-grid"
+            onDeleteListing={isOwnProfile ? deleteListing : undefined}
+            deletingListingId={deletingListingId}
+          />
         ) : (
           <p className="profile-listings-empty">This user has not created any listings.</p>
         )}

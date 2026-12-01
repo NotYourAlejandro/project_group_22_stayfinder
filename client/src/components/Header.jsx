@@ -123,7 +123,9 @@ function Header({ showSearchBar, user, onLogout }) {
             </button>
           </form>
 
-          {openSearchMenu === "sort" && <SortMenu />}
+          {openSearchMenu === "sort" && (
+            <SortMenu filters={filters} onChange={(sort) => showResults({ ...filters, sort })} />
+          )}
           {openSearchMenu === "filter" && (
             <FilterMenu filters={filters} onChange={(nextFilters) => showResults({ ...nextFilters, search: query })} />
           )}
@@ -146,6 +148,9 @@ function Header({ showSearchBar, user, onLogout }) {
             <ul className="profile-dropdown">
               <li>
                 <Link to="/profile">Profile</Link>
+              </li>
+              <li>
+                <Link to="/listings/new">Create a listing</Link>
               </li>
               <li>
                 <button type="button" onClick={handleLogout}>Log Out</button>

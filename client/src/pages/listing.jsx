@@ -2,14 +2,38 @@ import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { Link } from "react-router-dom";
 import Avatar from "../components/Avatar.jsx";
+import AvailabilityCalendar from "../components/AvailabilityCalendar.jsx";
+import { useAuth } from "../context/AuthContext";
+
+const millisecondsPerNight = 24 * 60 * 60 * 1000;
+
+function getLocalDateString(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function getNightCount(checkIn, checkOut) {
+  return (Date.parse(`${checkOut}T00:00:00.000Z`) - Date.parse(`${checkIn}T00:00:00.000Z`))
+    / millisecondsPerNight;
+}
+
+function rangesOverlap(checkIn, checkOut, unavailableDates) {
+  return unavailableDates.some((range) => checkIn < range.checkOut && checkOut > range.checkIn);
+}
 
 function Listing() {
   const { id } = useParams();
+  const { user } = useAuth();
   const [listing, setListing] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [selectedDate, setSelectedDate] = useState("");
-  const [bookingConfirmed, setBookingConfirmed] = useState(false);
+  const [checkIn, setCheckIn] = useState("");
+  const [checkOut, setCheckOut] = useState("");
+  const [booking, setBooking] = useState(null);
+  const [bookingError, setBookingError] = useState("");
+  const [bookingSubmitting, setBookingSubmitting] = useState(false);
 
   useEffect(() => {
     const fetchListing = async () => {
@@ -52,6 +76,71 @@ function Listing() {
   const propertyRating = ratingSummary.propertyRating;
   const hostRating = ratingSummary.hostRating;
   const amenityRatings = ratingSummary.amenityRatings || {};
+  const hasPropertySpecs = [
+    listing.propertySize,
+    listing.bedCount,
+    listing.bathCount,
+  ].every((value) => value != null && Number.isFinite(Number(value)));
+  const today = getLocalDateString();
+  const nights = checkIn && checkOut && checkOut > checkIn ? getNightCount(checkIn, checkOut) : 0;
+  const totalPrice = nights * Number(listing.price);
+  const unavailableDates = listing.unavailableDates || [];
+  const datesUnavailable = Boolean(
+    checkIn && checkOut && rangesOverlap(checkIn, checkOut, unavailableDates),
+  );
+  const isOwnListing = Boolean(user && listing.owner && Number(user.id) === Number(listing.owner.id));
+
+  const handleSelectDate = (date) => {
+    setBooking(null);
+    setBookingError("");
+    if (!checkIn || checkOut || date <= checkIn || rangesOverlap(checkIn, date, unavailableDates)) {
+      setCheckIn(date);
+      setCheckOut("");
+    } else {
+      setCheckOut(date);
+    }
+  };
+
+  const handleBookingSubmit = async (event) => {
+    event.preventDefault();
+    setBookingError("");
+    setBooking(null);
+
+    if (!checkIn || !checkOut || checkOut <= checkIn) {
+      setBookingError("Choose a check-in and a later check-out date.");
+      return;
+    }
+    if (datesUnavailable) {
+      setBookingError("Those dates are unavailable. Choose a different stay.");
+      return;
+    }
+
+    setBookingSubmitting(true);
+    try {
+      const response = await fetch(`/api/listings/${id}/bookings`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ checkIn, checkOut }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.error || "Unable to book this stay.");
+      }
+      setBooking(data.booking);
+      setListing((current) => ({
+        ...current,
+        unavailableDates: [
+          ...(current.unavailableDates || []),
+          { checkIn: data.booking.checkIn, checkOut: data.booking.checkOut },
+        ],
+      }));
+    } catch (bookingRequestError) {
+      setBookingError(bookingRequestError.message);
+    } finally {
+      setBookingSubmitting(false);
+    }
+  };
 
   return (
     <main className="listing-content">
@@ -133,45 +222,87 @@ function Listing() {
             <h2>About this listing</h2>
           </div>
 
+          {hasPropertySpecs && (
+            <dl className="listing-property-specs">
+              <div>
+                <dt>Property size</dt>
+                <dd>{Number(listing.propertySize).toLocaleString()} sq ft</dd>
+              </div>
+              <div>
+                <dt>Bedrooms</dt>
+                <dd>{listing.bedCount}</dd>
+              </div>
+              <div>
+                <dt>Bathrooms</dt>
+                <dd>{listing.bathCount}</dd>
+              </div>
+            </dl>
+          )}
+
           <p>{listing.description}</p>
 
-          <div className="card availability-card mt-3">
+          <section className="card availability-card mt-3" aria-labelledby="book-stay-title">
             <div className="card-body">
-              <div className="d-flex justify-content-between align-items-center mb-3">
-                <h3 className="availability-title mb-0">Schedule a Meeting</h3>
-                <span className="badge text-bg-light">Calendar</span>
+              <div className="booking-heading">
+                <h3 id="book-stay-title" className="availability-title">Book this stay</h3>
+                <span className="badge text-bg-light">Instant booking</span>
               </div>
 
-              <input
-                id="listing-date"
-                type="date"
-                className="form-control"
-                aria-label="Choose a booking date"
-                value={selectedDate}
-                min={new Date().toISOString().slice(0, 10)}
-                onChange={(event) => {
-                  setSelectedDate(event.target.value);
-                  setBookingConfirmed(false);
-                }}
+              <AvailabilityCalendar
+                unavailableDates={unavailableDates}
+                today={today}
+                checkIn={checkIn}
+                checkOut={checkOut}
+                onSelectDate={handleSelectDate}
               />
 
-              <div className="booking-actions mt-3">
-                <button
-                  type="button"
-                  className="btn btn-success"
-                  disabled={!selectedDate}
-                  onClick={() => setBookingConfirmed(true)}
-                >
-                  Book time
-                </button>
-                {bookingConfirmed && (
-                  <span className="text-success fw-semibold" role="status" aria-live="polite">
-                    Booking confirmed for {selectedDate}.
-                  </span>
-                )}
+              <div className="booking-date-summary" aria-live="polite">
+                <span>Check-in: <strong>{checkIn || "Choose a day"}</strong></span>
+                <span>Check-out: <strong>{checkOut || "Choose a day"}</strong></span>
               </div>
+
+              <form onSubmit={handleBookingSubmit}>
+                {nights > 0 && (
+                  <p className="booking-total">
+                    {nights} {nights === 1 ? "night" : "nights"} ×
+                    {" "}${Number(listing.price).toLocaleString()} ={" "}
+                    <strong>${totalPrice.toLocaleString()}</strong>
+                  </p>
+                )}
+
+                {bookingError && <p className="booking-error" role="alert">{bookingError}</p>}
+
+                {!user && (
+                  <p className="booking-signin">
+                    <Link to="/signin">Sign in</Link> to reserve this stay.
+                  </p>
+                )}
+                {isOwnListing && (
+                  <p className="booking-signin">You cannot book your own listing.</p>
+                )}
+
+                <div className="booking-actions">
+                  <button
+                    type="submit"
+                    className="btn btn-success"
+                    disabled={
+                      !user || isOwnListing || !checkIn || !checkOut || checkOut <= checkIn ||
+                      datesUnavailable || bookingSubmitting
+                    }
+                  >
+                    {bookingSubmitting ? "Booking..." : "Reserve stay"}
+                  </button>
+                </div>
+              </form>
+
+              {booking && (
+                <p className="booking-confirmation" role="status" aria-live="polite">
+                  Stay confirmed: {booking.checkIn} to {booking.checkOut} ({booking.nights}{" "}
+                  {booking.nights === 1 ? "night" : "nights"}, ${Number(booking.totalPrice).toLocaleString()} total).
+                </p>
+              )}
             </div>
-          </div>
+          </section>
         </section>
 
         <aside className="listing-price-card">
