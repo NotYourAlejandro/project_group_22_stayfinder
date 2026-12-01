@@ -15,9 +15,9 @@ function CreateListing() {
     propertySize: "",
     bedCount: "",
     bathCount: "",
-    imageUrl: "",
     amenities: [],
   });
+  const [imageFiles, setImageFiles] = useState([]);
   const [amenityOptions, setAmenityOptions] = useState([]);
   const [amenitiesLoading, setAmenitiesLoading] = useState(true);
   const [amenitiesError, setAmenitiesError] = useState("");
@@ -51,6 +51,27 @@ function CreateListing() {
     setFormData((previous) => ({ ...previous, [name]: value }));
   };
 
+  const handleImageChange = (event) => {
+    const files = Array.from(event.target.files || []);
+    if (files.length > 5) {
+      setImageFiles([]);
+      setError("Choose no more than 5 images.");
+      event.target.value = "";
+      return;
+    }
+
+    const oversizedFile = files.find((file) => file.size > 5 * 1024 * 1024);
+    if (oversizedFile) {
+      setImageFiles([]);
+      setError(`${oversizedFile.name} is too large. Each image must be 5 MB or smaller.`);
+      event.target.value = "";
+      return;
+    }
+
+    setError("");
+    setImageFiles(files);
+  };
+
   const toggleAmenity = (amenity) => {
     setFormData((previous) => ({
       ...previous,
@@ -66,23 +87,23 @@ function CreateListing() {
     setSubmitting(true);
 
     try {
+      const body = new FormData();
+      body.append("name", formData.name);
+      body.append("description", formData.description);
+      body.append("price", String(Number(formData.price)));
+      body.append("location", formData.location);
+      body.append("phone_number", formData.phoneNumber);
+      body.append("propertyType", formData.propertyType);
+      body.append("propertySize", String(Number(formData.propertySize)));
+      body.append("bedCount", String(Number(formData.bedCount)));
+      body.append("bathCount", String(Number(formData.bathCount)));
+      body.append("amenities", JSON.stringify(formData.amenities));
+      imageFiles.forEach((file) => body.append("imageFiles", file));
+
       const response = await fetch("/api/listings", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         credentials: "same-origin",
-        body: JSON.stringify({
-          name: formData.name,
-          description: formData.description,
-          price: Number(formData.price),
-          location: formData.location,
-          phone_number: formData.phoneNumber,
-          propertyType: formData.propertyType,
-          propertySize: Number(formData.propertySize),
-          bedCount: Number(formData.bedCount),
-          bathCount: Number(formData.bathCount),
-          images: formData.imageUrl.trim() ? [formData.imageUrl.trim()] : [],
-          amenities: formData.amenities,
-        }),
+        body,
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
@@ -253,15 +274,25 @@ function CreateListing() {
           </div>
 
           <div className="listing-form-group">
-            <label htmlFor="listing-image">Primary image URL (optional)</label>
+            <label htmlFor="listing-images">Property images (optional)</label>
             <input
-              id="listing-image"
-              name="imageUrl"
-              type="url"
-              value={formData.imageUrl}
-              onChange={handleChange}
-              placeholder="https://example.com/property.jpg"
+              id="listing-images"
+              name="imageFiles"
+              type="file"
+              accept="image/png,image/jpeg,image/gif,image/webp"
+              multiple
+              onChange={handleImageChange}
             />
+            <p className="create-listing-hint">
+              Choose up to 5 PNG, JPEG, GIF, or WebP images. Each image must be 5 MB or smaller.
+            </p>
+            {imageFiles.length > 0 && (
+              <ul className="listing-selected-images" aria-label="Selected property images">
+                {imageFiles.map((file, index) => (
+                  <li key={`${file.name}-${file.lastModified}-${index}`}>{file.name}</li>
+                ))}
+              </ul>
+            )}
           </div>
 
           <fieldset className="listing-form-amenities">
@@ -273,16 +304,17 @@ function CreateListing() {
               </p>
             )}
             {!amenitiesLoading && amenityOptions.length > 0 && (
-              <div className="listing-amenity-options">
+              <div className="amenity-pills">
                 {amenityOptions.map((amenity) => (
-                  <label className="listing-amenity-option" key={amenity}>
-                    <input
-                      type="checkbox"
-                      checked={formData.amenities.includes(amenity)}
-                      onChange={() => toggleAmenity(amenity)}
-                    />
+                  <button
+                    className={`amenity-pill${formData.amenities.includes(amenity) ? " is-selected" : ""}`}
+                    type="button"
+                    aria-pressed={formData.amenities.includes(amenity)}
+                    key={amenity}
+                    onClick={() => toggleAmenity(amenity)}
+                  >
                     {amenity}
-                  </label>
+                  </button>
                 ))}
               </div>
             )}

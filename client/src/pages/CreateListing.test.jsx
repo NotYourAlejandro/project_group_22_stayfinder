@@ -67,18 +67,24 @@ test("creates a listing with its form details and opens the new listing", async 
   fireEvent.change(screen.getByLabelText("Bathrooms"), {
     target: { value: "1" },
   });
-  fireEvent.click(await screen.findByLabelText("Pool"));
+  const image = new File(["property image"], "cabin.png", { type: "image/png" });
+  fireEvent.change(await screen.findByLabelText("Property images (optional)"), {
+    target: { files: [image] },
+  });
+  const poolOption = await screen.findByRole("button", { name: "Pool" });
+  fireEvent.click(poolOption);
+  expect(poolOption).toHaveAttribute("aria-pressed", "true");
   fireEvent.click(screen.getByRole("button", { name: "Create listing" }));
 
   expect(await screen.findByText("New listing details")).toBeInTheDocument();
   const [, request] = global.fetch.mock.calls.find(([url]) => url === "/api/listings");
-  expect(JSON.parse(request.body)).toMatchObject({
-    name: "Lakeside cabin",
-    price: 175,
-    location: "Bend, OR",
-    propertySize: 900,
-    bedCount: 2,
-    bathCount: 1,
-    amenities: ["Pool"],
-  });
+  expect(request.body).toBeInstanceOf(FormData);
+  expect(request.body.get("name")).toBe("Lakeside cabin");
+  expect(request.body.get("price")).toBe("175");
+  expect(request.body.get("location")).toBe("Bend, OR");
+  expect(request.body.get("propertySize")).toBe("900");
+  expect(request.body.get("bedCount")).toBe("2");
+  expect(request.body.get("bathCount")).toBe("1");
+  expect(request.body.get("amenities")).toBe(JSON.stringify(["Pool"]));
+  expect(request.body.get("imageFiles").name).toBe("cabin.png");
 });

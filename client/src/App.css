@@ -1093,7 +1093,7 @@ a.listing-host {
 }
 
 .availability-day {
-  border-radius: 50%;
+  border-radius: 8px;
   padding: 0;
   border: 0;
   font: inherit;
@@ -2264,22 +2264,14 @@ a.listing-host {
   padding: 0 6px;
 }
 
-.listing-amenity-options {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 10px;
-}
-
-.listing-amenity-option {
+.listing-selected-images {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-left: 22px;
   color: slategray;
   font-size: 14px;
-}
-
-.listing-amenity-option input {
-  accent-color: forestgreen;
 }
 
 .create-listing-error {

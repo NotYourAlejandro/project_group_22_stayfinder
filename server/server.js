@@ -7,6 +7,7 @@ const LocalStrategy = require("passport-local").Strategy;
 const bcrypt = require("bcryptjs");
 const crypto = require("crypto");
 const fs = require("fs/promises");
+const multer = require("multer");
 const path = require("path");
 const session = require("express-session");
 const connectPgSimple = require("connect-pg-simple");
@@ -34,6 +35,30 @@ const amenityOptions = [
 const propertyTypes = ["apartment", "house", "villa"];
 const uploadsDir = path.join(__dirname, "uploads");
 const maxProfileImageBytes = 5 * 1024 * 1024;
+const maxListingImageBytes = 5 * 1024 * 1024;
+const maxListingImageCount = 5;
+const listingImageUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: maxListingImageBytes,
+    files: maxListingImageCount,
+  },
+});
+
+function receiveListingImages(req, res, next) {
+  listingImageUpload.array("imageFiles", maxListingImageCount)(req, res, (error) => {
+    if (!error) return next();
+    if (error instanceof multer.MulterError) {
+      const tooLarge = error.code === "LIMIT_FILE_SIZE";
+      return res.status(tooLarge ? 413 : 400).json({
+        error: tooLarge
+          ? "Each listing image must be 5 MB or smaller."
+          : "Choose no more than 5 images.",
+      });
+    }
+    return next(error);
+  });
+}
 
 app.use(express.json());
 app.use(
@@ -457,11 +482,26 @@ app.get("/api/listings", async (req, res) => {
   res.json(await loadListings());
 });
 
-app.post("/api/listings", requireAuthentication, async (req, res) => {
-  const {
+app.post("/api/listings", requireAuthentication, receiveListingImages, async (req, res) => {
+  let {
     name, description, price, images, amenities, location, phone_number,
     propertyType = "apartment", propertySize, bedCount, bathCount,
   } = req.body;
+
+  if (typeof amenities === "string") {
+    try {
+      amenities = JSON.parse(amenities);
+    } catch (error) {
+      return res.status(400).json({ error: "Amenities must be a valid list." });
+    }
+  }
+  if (typeof images === "string") {
+    try {
+      images = JSON.parse(images);
+    } catch (error) {
+      return res.status(400).json({ error: "Images must be a valid list." });
+    }
+  }
 
   if (
     typeof name !== "string" || !name.trim() ||
@@ -482,9 +522,31 @@ app.post("/api/listings", requireAuthentication, async (req, res) => {
     return res.status(400).json({ error: "One or more amenities are not supported." });
   }
 
+  const uploadedFiles = req.files || [];
+  const extensions = uploadedFiles.map((file) => detectImageExtension(file.buffer));
+  if (extensions.some((extension) => !extension)) {
+    return res.status(415).json({ error: "Listing images must be PNG, JPEG, GIF, or WebP files." });
+  }
+
   const client = await database.connect();
+  const savedImagePaths = [];
+  let transactionStarted = false;
+  let committed = false;
   try {
+    const uploadedImageUrls = [];
+    if (uploadedFiles.length > 0) {
+      await fs.mkdir(uploadsDir, { recursive: true });
+      for (const [index, file] of uploadedFiles.entries()) {
+        const filename = `${req.user.id}-${crypto.randomBytes(16).toString("hex")}.${extensions[index]}`;
+        const imagePath = path.join(uploadsDir, filename);
+        await fs.writeFile(imagePath, file.buffer, { flag: "wx" });
+        savedImagePaths.push(imagePath);
+        uploadedImageUrls.push(`/uploads/${filename}`);
+      }
+    }
+
     await client.query("BEGIN");
+    transactionStarted = true;
     const result = await client.query(
       `INSERT INTO listings
          (author_id, name, description, price, location, phone_number,
@@ -497,7 +559,7 @@ app.post("/api/listings", requireAuthentication, async (req, res) => {
       ],
     );
     const listingId = result.rows[0].id;
-    for (const [position, image] of (images || []).entries()) {
+    for (const [position, image] of [...(images || []), ...uploadedImageUrls].entries()) {
       await client.query(
         "INSERT INTO listing_images (listing_id, url, position) VALUES ($1, $2, $3)",
         [listingId, image, position],
@@ -510,10 +572,29 @@ app.post("/api/listings", requireAuthentication, async (req, res) => {
       );
     }
     await client.query("COMMIT");
+    transactionStarted = false;
+    committed = true;
     const listing = (await loadListings()).find((item) => item.id === listingId);
     return res.status(201).json({ message: "Listing created successfully.", listing });
   } catch (error) {
-    await client.query("ROLLBACK");
+    if (transactionStarted) {
+      try {
+        await client.query("ROLLBACK");
+      } catch (rollbackError) {
+        console.error("Unable to roll back listing creation:", rollbackError);
+      }
+    }
+    if (!committed) {
+      for (const imagePath of savedImagePaths) {
+        try {
+          await fs.unlink(imagePath);
+        } catch (cleanupError) {
+          if (cleanupError.code !== "ENOENT") {
+            console.error("Unable to remove an unclaimed listing image:", cleanupError);
+          }
+        }
+      }
+    }
     throw error;
   } finally {
     client.release();
