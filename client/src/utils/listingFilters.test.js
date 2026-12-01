@@ -38,6 +38,13 @@ const filters = (sort) => ({
   sort,
 });
 
+test("sorts alphabetically by listing name when no sort is selected", () => {
+  expect(applyFilters(listings, parseFilters("")).map((listing) => listing.id)).toEqual([1, 3, 2]);
+  expect(applyFilters(listings, filters("name-asc")).map((listing) => listing.id)).toEqual([1, 3, 2]);
+  expect(applyFilters(listings, filters("name-desc")).map((listing) => listing.id)).toEqual([2, 3, 1]);
+  expect(buildFilterQuery(parseFilters(""))).toBe("");
+});
+
 test("sorts listings by price and location without mutating the input", () => {
   expect(applyFilters(listings, filters("price-asc")).map((listing) => listing.id)).toEqual([1, 3, 2]);
   expect(applyFilters(listings, filters("price-desc")).map((listing) => listing.id)).toEqual([2, 3, 1]);
@@ -91,6 +98,7 @@ test("preserves the selected sort in the query string and ignores unknown sorts"
     minBaths: 1,
     sort: "availability-asc",
   });
-  expect(parseFilters("?sort=unsupported").sort).toBe("default");
+  expect(parseFilters(buildFilterQuery(filters("name-desc"))).sort).toBe("name-desc");
+  expect(parseFilters("?sort=unsupported").sort).toBe("name-asc");
   expect(parseFilters("?minSize=900.5&minBeds=-1")).toMatchObject({ minSize: null, minBeds: null });
 });

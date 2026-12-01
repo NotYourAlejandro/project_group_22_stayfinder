@@ -3,7 +3,8 @@
 //   ?search=loft&location=austin&minPrice=100&maxPrice=300&amenity=Pool&sort=availability-asc
 
 export const SORT_OPTIONS = [
-  { value: "default", label: "Default order" },
+  { value: "name-asc", label: "Name: A to Z" },
+  { value: "name-desc", label: "Name: Z to A" },
   { value: "availability-asc", label: "Availability: soonest first" },
   { value: "price-asc", label: "Price: low to high" },
   { value: "price-desc", label: "Price: high to low" },
@@ -34,7 +35,7 @@ function parseInteger(value, minimum) {
 }
 
 function parseSort(value) {
-  return sortValues.has(value) ? value : "default";
+  return sortValues.has(value) ? value : "name-asc";
 }
 
 export function parseFilters(queryString) {
@@ -68,7 +69,7 @@ export function buildFilterQuery(filters) {
   if (filters.minBaths != null) params.set("minBaths", String(filters.minBaths));
   if (filters.maxBaths != null) params.set("maxBaths", String(filters.maxBaths));
   for (const amenity of filters.amenities || []) params.append("amenity", amenity);
-  if (filters.sort && filters.sort !== "default") params.set("sort", filters.sort);
+  if (filters.sort && filters.sort !== "name-asc") params.set("sort", filters.sort);
   const query = params.toString();
   return query ? `?${query}` : "";
 }
@@ -98,9 +99,16 @@ export function getPropertyRating(listing) {
 }
 
 function sortListings(listings, sort) {
-  if (!sort || sort === "default") return listings;
+  const selectedSort = sort || "name-asc";
+  if (selectedSort === "name-asc") {
+    return [...listings].sort((first, second) =>
+      (first.name || "").trim().localeCompare((second.name || "").trim(), undefined, {
+        sensitivity: "base",
+      }),
+    );
+  }
 
-  const [field, direction] = sort.split("-");
+  const [field, direction] = selectedSort.split("-");
   const multiplier = direction === "desc" ? -1 : 1;
   const numericFields = {
     price: "price",
@@ -110,6 +118,12 @@ function sortListings(listings, sort) {
   };
 
   return [...listings].sort((first, second) => {
+    if (field === "name") {
+      return (first.name || "").trim().localeCompare((second.name || "").trim(), undefined, {
+        sensitivity: "base",
+      }) * multiplier;
+    }
+
     if (numericFields[field]) {
       return (Number(first[numericFields[field]]) - Number(second[numericFields[field]])) * multiplier;
     }
